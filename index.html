@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Pose Coach</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <header id="header">
+    <div class="logo">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="5" r="2"/><path d="M12 7v6l3 3M9 13l-3 3M6 10H4M20 10h-2"/>
+      </svg>
+      AI Pose Coach
+    </div>
+
+    <select id="pose-select" title="Select a pose">
+      <option value="neutral_athletic">Neutral Athletic Stance</option>
+      <option value="wide_stance">Wide Stance Hold</option>
+      <option value="overhead_reach">Overhead Reach Hold</option>
+    </select>
+
+    <button id="btn-start" class="btn btn-start">▶ Start</button>
+    <button id="btn-stop"  class="btn btn-stop" disabled>■ Stop</button>
+    <span id="accuracy-badge"></span>
+    <span id="step-progress"></span>
+  </header>
+
+  <div id="main">
+
+    <div id="cam-panel">
+      <video id="webcam" autoplay playsinline muted></video>
+      <canvas id="pose-canvas"></canvas>
+
+      <div id="confidence-wrap">
+        <span id="confidence-label">Detection</span>
+        <svg id="conf-ring-svg" width="72" height="72" viewBox="0 0 72 72">
+          <circle id="conf-ring-bg" cx="36" cy="36" r="30" fill="none" stroke-width="5"/>
+          <circle id="conf-ring-fg" cx="36" cy="36" r="30" fill="none" stroke-width="5" stroke-linecap="round"/>
+          <text id="conf-pct" x="36" y="36">0%</text>
+        </svg>
+      </div>
+
+      <div id="hold-ring-wrap">
+        <svg id="hold-ring-svg" width="160" height="160" viewBox="0 0 160 160">
+          <circle cx="80" cy="80" r="80" fill="rgba(255,255,255,0.80)" stroke-width="0"/>
+          <circle cx="80" cy="80" r="62" fill="none" stroke="rgba(0,0,0,0.08)" stroke-width="8"/>
+          <circle id="hold-ring-fg" cx="80" cy="80" r="62" fill="none" stroke-width="8" stroke-linecap="round"/>
+          <text id="hold-count" x="80" y="80">3</text>
+        </svg>
+      </div>
+
+      <div id="overlay"></div>
+
+      <div id="no-camera-msg">
+        <svg id="no-camera-icon" xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/>
+        </svg>
+        <span id="no-camera-text">Loading camera…</span>
+        <button id="retry-btn" onclick="location.reload()">Retry</button>
+      </div>
+    </div>
+
+    <aside id="sidebar">
+      <div class="sidebar-section">
+        <div class="sidebar-section-title">Selected Pose</div>
+        <div id="pose-card">
+          <div id="pose-card-header">
+            <div id="pose-card-name"></div>
+            <div id="pose-card-desc"></div>
+          </div>
+          <div id="pose-card-steps"></div>
+        </div>
+      </div>
+
+      <div class="sidebar-section" id="feedback-section">
+        <div class="sidebar-section-title">Session Feedback</div>
+        <div id="feedback-area">
+          <div id="feedback-empty">
+            <span class="empty-icon">🎯</span>
+            <span>Select a pose and press <strong>Start</strong>.<br>Feedback appears here after the session.</span>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js" crossorigin="anonymous"></script>
+  <script src="app.js"></script>
+
+</body>
+</html>

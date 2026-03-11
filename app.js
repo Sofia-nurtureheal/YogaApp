@@ -1,0 +1,715 @@
+'use strict';
+
+// ═══════════════════════════════════════════════════════════════
+//  CONSTANTS
+// ═══════════════════════════════════════════════════════════════
+const LM = {
+  NOSE:0, L_SHOULDER:11, R_SHOULDER:12,
+  L_ELBOW:13,  R_ELBOW:14,  L_WRIST:15,  R_WRIST:16,
+  L_HIP:23,    R_HIP:24,    L_KNEE:25,   R_KNEE:26,
+  L_ANKLE:27,  R_ANKLE:28,  L_HEEL:29,   R_HEEL:30,
+  L_FOOT_INDEX:31, R_FOOT_INDEX:32,
+};
+
+const HOLD_MS            = 3000;
+const PASS_FRAMES        = 10;    // consecutive passing frames to confirm a step
+const CAL_COOLDOWN       = 3500;  // ms between calibration messages
+const INSTR_COOLDOWN     = 3500;  // ms between corrective coaching messages
+const REQUIRED_LEG_FRAMES = 6;   // consecutive frames feet must be real before coaching starts
+
+
+// ═══════════════════════════════════════════════════════════════
+//  MATH & VISIBILITY HELPERS
+// ═══════════════════════════════════════════════════════════════
+function calcAngle(A, B, C) {
+  const r = Math.atan2(C.y - B.y, C.x - B.x) - Math.atan2(A.y - B.y, A.x - B.x);
+  const a = Math.abs(r * 180 / Math.PI);
+  return a > 180 ? 360 - a : a;
+}
+
+function calcDist(a, b) {
+  return Math.sqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2);
+}
+
+// Standard landmark visibility check
+function vis(lm, t = 0.3) {
+  if (!lm) return false;
+  return (lm.presence ?? 1) >= 0.2
+      && (lm.visibility ?? 1) >= t
+      && lm.x > -0.05 && lm.x < 1.05
+      && lm.y > -0.05 && lm.y < 1.05;
+}
+
+function mid(a, b) { return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; }
+
+function vertAngle(top, bot) {
+  return Math.abs(Math.atan2(bot.x - top.x, bot.y - top.y) * 180 / Math.PI);
+}
+
+function scoreFromAngle(angle, min, max, pad = 22) {
+  const center = (min + max) / 2, half = (max - min) / 2 + pad;
+  return Math.max(0, Math.min(100, Math.round(100 - (Math.abs(angle - center) / half) * 100)));
+}
+
+function inRange(v, lo, hi) { return v >= lo && v <= hi; }
+
+// Reject MediaPipe-hallucinated ankle points: shin must be at least 15% of thigh length
+function isFootReal(hip, knee, ankle) {
+  if (!hip || !knee || !ankle) return false;
+  return calcDist(knee, ankle) > calcDist(hip, knee) * 0.15;
+}
+
+
+// ═══════════════════════════════════════════════════════════════
+//  POSE CHECK FUNCTIONS
+// ═══════════════════════════════════════════════════════════════
+function checkFeetHipWidth(lm) {
+  if (!vis(lm[LM.L_HIP])  || !vis(lm[LM.R_HIP]))    return { pass: false, score: 0, note: 'hips not visible' };
+  if (!vis(lm[LM.L_ANKLE])|| !vis(lm[LM.R_ANKLE]))   return { pass: false, score: 0, note: 'ankles not visible' };
+  if (lm[LM.L_ANKLE].y < lm[LM.L_KNEE].y + 0.05 ||
+      lm[LM.R_ANKLE].y < lm[LM.R_KNEE].y + 0.05)     return { pass: false, score: 0, note: 'ankles too close to knees' };
+
+  const ratio = Math.abs(lm[LM.L_ANKLE].x - lm[LM.R_ANKLE].x) /
+                Math.abs(lm[LM.L_HIP].x   - lm[LM.R_HIP].x);
+  const pass  = inRange(ratio, 0.7, 1.4);
+  const score = Math.max(0, Math.min(100, pass
+    ? Math.round(100 - Math.abs(ratio - 1.0) * 120)
+    : Math.round(Math.max(0, 80 - Math.abs(ratio - 1.0) * 100))));
+  return { pass, score };
+}
+
+function checkKneeSoftness(lm) {
+  const needed = [LM.L_HIP, LM.L_KNEE, LM.L_ANKLE, LM.R_HIP, LM.R_KNEE, LM.R_ANKLE];
+  if (!needed.every(i => vis(lm[i]))) return { pass: false, score: 0 };
+  const avg = (calcAngle(lm[LM.L_HIP], lm[LM.L_KNEE], lm[LM.L_ANKLE]) +
+               calcAngle(lm[LM.R_HIP], lm[LM.R_KNEE], lm[LM.R_ANKLE])) / 2;
+  return { pass: inRange(avg, 155, 185), score: scoreFromAngle(avg, 162, 178, 15) };
+}
+
+function checkArmsRelaxed(lm) {
+  const needed = [LM.L_SHOULDER, LM.L_ELBOW, LM.L_WRIST, LM.R_SHOULDER, LM.R_ELBOW, LM.R_WRIST];
+  if (!needed.every(i => vis(lm[i]))) return { pass: false, score: 0 };
+  const avg = (calcAngle(lm[LM.L_SHOULDER], lm[LM.L_ELBOW], lm[LM.L_WRIST]) +
+               calcAngle(lm[LM.R_SHOULDER], lm[LM.R_ELBOW], lm[LM.R_WRIST])) / 2;
+  return { pass: inRange(avg, 145, 195), score: scoreFromAngle(avg, 155, 185, 20) };
+}
+
+function checkTorsoUpright(lm) {
+  const needed = [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_HIP, LM.R_HIP];
+  if (!needed.every(i => vis(lm[i]))) return { pass: false, score: 0 };
+  const tilt = vertAngle(mid(lm[LM.L_SHOULDER], lm[LM.R_SHOULDER]), mid(lm[LM.L_HIP], lm[LM.R_HIP]));
+  return { pass: tilt <= 15, score: Math.max(0, Math.round(100 - tilt * 5)) };
+}
+
+function checkFeetWide(lm) {
+  const needed = [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_ANKLE, LM.R_ANKLE];
+  if (!needed.every(i => vis(lm[i]))) return { pass: false, score: 0 };
+  const ratio = Math.abs(lm[LM.L_ANKLE].x - lm[LM.R_ANKLE].x) /
+                Math.abs(lm[LM.L_SHOULDER].x - lm[LM.R_SHOULDER].x);
+  return { pass: ratio >= 1.15, score: Math.min(100, Math.round(ratio * 80)) };
+}
+
+function checkWideKneeBend(lm) {
+  const needed = [LM.L_HIP, LM.L_KNEE, LM.L_ANKLE, LM.R_HIP, LM.R_KNEE, LM.R_ANKLE];
+  if (!needed.every(i => vis(lm[i]))) return { pass: false, score: 0 };
+  const avg = (calcAngle(lm[LM.L_HIP], lm[LM.L_KNEE], lm[LM.L_ANKLE]) +
+               calcAngle(lm[LM.R_HIP], lm[LM.R_KNEE], lm[LM.R_ANKLE])) / 2;
+  return { pass: inRange(avg, 135, 180), score: scoreFromAngle(avg, 145, 170, 20) };
+}
+
+function checkHandsOnHips(lm) {
+  const needed = [LM.L_HIP, LM.R_HIP, LM.L_WRIST, LM.R_WRIST, LM.L_ELBOW, LM.R_ELBOW, LM.L_SHOULDER, LM.R_SHOULDER];
+  if (!needed.every(i => vis(lm[i]))) return { pass: false, score: 0 };
+
+  const lDist = calcDist(lm[LM.L_WRIST], lm[LM.L_HIP]);
+  const rDist = calcDist(lm[LM.R_WRIST], lm[LM.R_HIP]);
+  const avgA  = (calcAngle(lm[LM.L_SHOULDER], lm[LM.L_ELBOW], lm[LM.L_WRIST]) +
+                 calcAngle(lm[LM.R_SHOULDER], lm[LM.R_ELBOW], lm[LM.R_WRIST])) / 2;
+
+  const pass  = lDist < 0.20 && rDist < 0.20 && avgA > 50 && avgA < 150;
+  const score = Math.round(
+    (Math.max(0, 100 - ((lDist + rDist) / 2) * 400) + scoreFromAngle(avgA, 75, 120, 35)) / 2
+  );
+  return { pass, score };
+}
+
+function checkArmsOverhead(lm) {
+  const needed = [LM.L_SHOULDER, LM.L_ELBOW, LM.R_SHOULDER, LM.R_ELBOW];
+  if (!needed.every(i => vis(lm[i]))) return { pass: false, score: 0, note: 'shoulders or elbows not visible' };
+
+  // Wrists may exit the top of the frame in a correct overhead reach —
+  // accept them if they are above the frame (y < 0.08) or just barely visible.
+  const wristOk = w => w && (w.presence ?? 1) >= 0.15 && ((w.visibility ?? 1) >= 0.10 || w.y < 0.08);
+  const lWOk = wristOk(lm[LM.L_WRIST]);
+  const rWOk = wristOk(lm[LM.R_WRIST]);
+
+  if (lWOk && rWOk) {
+    const avgS = (calcAngle(lm[LM.L_HIP], lm[LM.L_SHOULDER], lm[LM.L_WRIST]) +
+                  calcAngle(lm[LM.R_HIP], lm[LM.R_SHOULDER], lm[LM.R_WRIST])) / 2;
+    const avgE = (calcAngle(lm[LM.L_SHOULDER], lm[LM.L_ELBOW], lm[LM.L_WRIST]) +
+                  calcAngle(lm[LM.R_SHOULDER], lm[LM.R_ELBOW], lm[LM.R_WRIST])) / 2;
+    return {
+      pass:  avgS >= 150 && avgE >= 145,
+      score: Math.round((scoreFromAngle(avgS, 165, 200, 25) + scoreFromAngle(avgE, 168, 200, 25)) / 2),
+    };
+  }
+
+  // Fallback when wrists are off-screen: check elbows are above shoulders
+  // and hip→shoulder→elbow angle confirms the arm is raised.
+  const lUp  = lm[LM.L_ELBOW].y < lm[LM.L_SHOULDER].y + 0.05;
+  const rUp  = lm[LM.R_ELBOW].y < lm[LM.R_SHOULDER].y + 0.05;
+  const lSE  = vis(lm[LM.L_HIP]) ? calcAngle(lm[LM.L_HIP], lm[LM.L_SHOULDER], lm[LM.L_ELBOW]) : 140;
+  const rSE  = vis(lm[LM.R_HIP]) ? calcAngle(lm[LM.R_HIP], lm[LM.R_SHOULDER], lm[LM.R_ELBOW]) : 140;
+  const avgSE = (lSE + rSE) / 2;
+  return {
+    pass:  lUp && rUp && avgSE >= 130,
+    score: Math.min(100, Math.round(scoreFromAngle(avgSE, 140, 180, 25) * 0.6 + ((lUp ? 50 : 0) + (rUp ? 50 : 0)) * 0.4)),
+  };
+}
+
+function checkChestOpen(lm) {
+  const needed = [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_HIP, LM.R_HIP];
+  if (!needed.every(i => vis(lm[i]))) return { pass: false, score: 0 };
+  const tilt = vertAngle(mid(lm[LM.L_SHOULDER], lm[LM.R_SHOULDER]), mid(lm[LM.L_HIP], lm[LM.R_HIP]));
+  return { pass: tilt <= 12, score: Math.max(0, Math.round(100 - tilt * 6)) };
+}
+
+
+// ═══════════════════════════════════════════════════════════════
+//  POSE DEFINITIONS
+// ═══════════════════════════════════════════════════════════════
+const POSES = {
+  neutral_athletic: {
+    id: 'neutral_athletic',
+    name: 'Neutral Athletic Stance',
+    desc: 'A fundamental ready position with soft knees, relaxed arms, and upright torso.',
+    steps: [
+      { label: 'Foot Position',   instruction: 'Stand with your feet hip-width apart.',           corrective: 'Adjust your feet to be hip-width apart.',             confirmText: 'Good foot position.',     check: checkFeetHipWidth  },
+      { label: 'Knee Softness',   instruction: 'Soften your knees — do not lock them.',           corrective: 'Soften your knees, avoid locking them straight.',     confirmText: 'Nice soft knees.',         check: checkKneeSoftness  },
+      { label: 'Arm Relaxation',  instruction: 'Let your arms hang relaxed at your sides.',       corrective: 'Relax your arms and let them hang naturally.',         confirmText: 'Arms look relaxed.',       check: checkArmsRelaxed   },
+      { label: 'Torso Alignment', instruction: 'Stand tall — keep your torso upright.',           corrective: 'Engage your core and stand tall without leaning.',     confirmText: 'Great posture.',           check: checkTorsoUpright  },
+    ],
+  },
+  wide_stance: {
+    id: 'wide_stance',
+    name: 'Wide Stance Hold',
+    desc: 'A grounding power stance — feet wide, knees bent, hands on hips.',
+    steps: [
+      { label: 'Foot Width',    instruction: 'Step your feet wide — wider than your shoulders.', corrective: 'Step wider — feet should be beyond shoulder width.',   confirmText: 'Great wide stance.',       check: checkFeetWide      },
+      { label: 'Knee Bend',     instruction: 'Bend your knees and sink into the stance.',         corrective: 'Bend your knees more and sink lower.',                confirmText: 'Good knee bend.',          check: checkWideKneeBend  },
+      { label: 'Hand Position', instruction: 'Place both hands firmly on your hips.',             corrective: 'Bring your hands to your hips, fingers forward.',     confirmText: 'Hands on hips — perfect.', check: checkHandsOnHips   },
+    ],
+  },
+  overhead_reach: {
+    id: 'overhead_reach',
+    name: 'Overhead Reach Hold',
+    desc: 'Full-body stretch reaching both arms overhead. Opens the chest and improves shoulder mobility.',
+    steps: [
+      { label: 'Base Stance',    instruction: 'Stand with your feet hip-width apart.',            corrective: 'Adjust your feet to hip-width apart.',                confirmText: 'Good foot position.',     check: checkFeetHipWidth  },
+      { label: 'Arms Overhead',  instruction: 'Raise both arms overhead — reach for the ceiling.',corrective: 'Raise your arms fully and straighten your elbows.',   confirmText: 'Arms up — excellent.',     check: checkArmsOverhead  },
+      { label: 'Chest Openness', instruction: 'Open your chest and keep your torso tall.',        corrective: 'Open your chest and avoid rounding your upper back.', confirmText: 'Beautiful open chest.',   check: checkChestOpen     },
+    ],
+  },
+};
+
+const FEEDBACK_TIPS = {
+  'Foot Position':   'Adjust your stance width to align with your hips.',
+  'Knee Softness':   'Keep a very slight bend in the knees — do not lock them.',
+  'Arm Relaxation':  'Drop your arms naturally without tension.',
+  'Torso Alignment': 'Engage your core and stand tall.',
+  'Foot Width':      'Step out further — feet should be wider than your shoulders.',
+  'Knee Bend':       'Sink deeper into the stance by bending your knees more.',
+  'Hand Position':   'Press your hands on your hips, fingers forward.',
+  'Arms Overhead':   'Extend your arms fully and straighten your elbows.',
+  'Chest Openness':  'Avoid rounding your upper back — open up through the chest.',
+  'Base Stance':     'Make sure your feet are hip-width and evenly grounded.',
+};
+
+
+// ═══════════════════════════════════════════════════════════════
+//  CALIBRATION
+// ═══════════════════════════════════════════════════════════════
+let _cal = { missingAnkle: 0, tooClose: 0, tooFar: 0 };
+const resetCal = () => { _cal = { missingAnkle: 0, tooClose: 0, tooFar: 0 }; };
+
+// Full calibration — used only at session start (before coaching begins).
+function runCalibration(landmarks) {
+  if (!landmarks?.length) return { ready: false, message: 'Please step into frame so your full body is visible.' };
+
+  const REQUIRED = [LM.NOSE, LM.L_SHOULDER, LM.R_SHOULDER, LM.L_HIP, LM.R_HIP, LM.L_KNEE, LM.R_KNEE, LM.L_ANKLE, LM.R_ANKLE];
+  const ANKLES   = new Set([LM.L_ANKLE, LM.R_ANKLE]);
+
+  for (const idx of REQUIRED) {
+    const lm = landmarks[idx];
+    const ok = ANKLES.has(idx) ? (lm?.x != null && lm?.y != null) : vis(lm);
+    if (!ok) {
+      if (ANKLES.has(idx)) {
+        if (++_cal.missingAnkle > 5) return { ready: false, message: 'Ankle not detected — bring your feet into view.' };
+        return { ready: false, message: null };
+      }
+      return { ready: false, message: idx === LM.NOSE ? 'Make sure your face is visible and facing the camera.' : 'Step back so your full body is visible.' };
+    }
+  }
+  _cal.missingAnkle = 0;
+
+  const lA = landmarks[LM.L_ANKLE], rA = landmarks[LM.R_ANKLE];
+  const lK = landmarks[LM.L_KNEE],  rK = landmarks[LM.R_KNEE];
+  if ((lA && lK && lA.y < lK.y + 0.02) || (rA && rK && rA.y < rK.y + 0.02))
+    return { ready: false, message: 'Bring your feet a bit lower into frame.' };
+
+  const span = Math.abs(landmarks[LM.L_SHOULDER].x - landmarks[LM.R_SHOULDER].x);
+  if (span > 0.30) {
+    _cal.tooFar = 0;
+    if (++_cal.tooClose >= 8) return { ready: false, message: 'Move farther from the camera.' };
+    return { ready: false, message: null };
+  }
+  if (span < 0.10) {
+    _cal.tooClose = 0;
+    if (++_cal.tooFar >= 8) return { ready: false, message: 'Move closer to the camera.' };
+    return { ready: false, message: null };
+  }
+  _cal.tooClose = _cal.tooFar = 0;
+
+  const noseX = landmarks[LM.NOSE].x;
+  const shCX  = (landmarks[LM.L_SHOULDER].x + landmarks[LM.R_SHOULDER].x) / 2;
+  if (Math.abs(noseX - shCX) > 0.12) return { ready: false, message: 'Face the camera directly.' };
+
+  return { ready: true, message: null };
+}
+
+// Mid-pose calibration — skips distance and facing checks because arm
+// movements (especially overhead reach) shift shoulder span and nose
+// alignment, causing false "move closer / face camera" warnings mid-session.
+function runMidPoseCalibration(landmarks) {
+  if (!landmarks?.length) return { ready: false, message: 'Please stay in frame.' };
+  const CORE = [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_HIP, LM.R_HIP, LM.L_KNEE, LM.R_KNEE];
+  for (const idx of CORE) {
+    if (!vis(landmarks[idx])) return { ready: false, message: 'Step back so your full body is visible.' };
+  }
+  return { ready: true, message: null };
+}
+
+
+// ═══════════════════════════════════════════════════════════════
+//  TTS
+// ═══════════════════════════════════════════════════════════════
+let _lastSpoken = '';
+
+function speak(text, force = false) {
+  if (!text) return;
+  if (!force && text === _lastSpoken) return;
+  if (force) window.speechSynthesis.cancel();
+  else if (window.speechSynthesis.speaking) return;
+  _lastSpoken = text;
+  const u = new SpeechSynthesisUtterance(text);
+  u.rate = 0.9; u.pitch = 1.0; u.volume = 1.0;
+  const v = window.speechSynthesis.getVoices()
+    .find(x => x.name.toLowerCase().includes('google') || x.name.toLowerCase().includes('natural') || x.name.toLowerCase().includes('samantha'));
+  if (v) u.voice = v;
+  window.speechSynthesis.speak(u);
+}
+
+
+// ═══════════════════════════════════════════════════════════════
+//  FEEDBACK GENERATION
+// ═══════════════════════════════════════════════════════════════
+function generateFeedback(poseName, stepResults, completed) {
+  const total   = stepResults.length ? Math.round(stepResults.reduce((s, r) => s + r.score, 0) / stepResults.length) : 0;
+  const good    = stepResults.filter(r => r.score >= 70);
+  const improve = stepResults.filter(r => r.score < 70);
+  const color   = total >= 80 ? '#059669' : total >= 60 ? '#d97706' : '#dc2626';
+
+  let html = `
+    <div class="fb-card">
+      <div class="fb-header">
+        <div>
+          <div class="fb-pose-name">${poseName}</div>
+          <span class="fb-badge ${completed ? 'fb-badge--complete' : 'fb-badge--stopped'}">${completed ? '✓ Completed' : '⚠ Stopped Early'}</span>
+        </div>
+        <div class="fb-accuracy" style="color:${color}">${total}%
+          <span class="fb-accuracy-label">accuracy</span>
+        </div>
+      </div>
+      <div class="fb-bar-wrap"><div class="fb-bar" style="width:${total}%;background:${color}"></div></div>`;
+
+  if (!completed) html += `<p class="fb-partial-note">Stopped early — feedback covers what was captured.</p>`;
+
+  if (good.length) {
+    html += `<div class="fb-section fb-good"><div class="fb-section-title">✅ What you did well</div><ul>`;
+    good.forEach(r => { html += `<li><strong>${r.label}</strong> — ${r.score}/100</li>`; });
+    html += `</ul></div>`;
+  }
+  if (improve.length) {
+    html += `<div class="fb-section fb-improve"><div class="fb-section-title">🎯 Needs improvement</div><ul>`;
+    improve.forEach(r => { html += `<li><strong>${r.label}</strong> — ${r.score}/100. ${FEEDBACK_TIPS[r.label] ?? ''}</li>`; });
+    html += `</ul></div>`;
+  }
+  if (!stepResults.length) html += `<p class="fb-partial-note">No pose data collected before the session ended.</p>`;
+
+  return { html: html + `</div>`, accuracy: total };
+}
+
+
+// ═══════════════════════════════════════════════════════════════
+//  COACH  (Finite State Machine)
+//  States: idle → calibrating → coaching → holding → complete / stopped
+// ═══════════════════════════════════════════════════════════════
+let coach = {
+  state: 'idle', pose: null,
+  stepIdx: 0, passCount: 0, stepResults: [],
+  holdStart: 0, lastCalMsg: 0, lastInstrMsg: 0,
+  advancing: false, legsOk: 0,
+};
+
+function coachStart(poseDef) {
+  _lastSpoken = '';
+  resetCal();
+  Object.assign(coach, {
+    state: 'calibrating', pose: poseDef,
+    stepIdx: 0, passCount: 0, stepResults: [],
+    holdStart: 0, lastCalMsg: 0, lastInstrMsg: 0,
+    advancing: false, legsOk: 0,
+  });
+  setUI('calibrating');
+  setOverlay('Calibrating… step into frame so your full body is visible.', 'info');
+  speak('Please step into frame so your full body is visible.');
+  renderPoseSteps();
+  hideConfRing();
+  hideHoldRing();
+}
+
+function coachStop() {
+  if (['idle', 'complete', 'stopped'].includes(coach.state)) return;
+  coach.state = 'stopped';
+  setUI('stopped');
+  speak('Stopping. Generating your feedback.', true);
+  setOverlay('Stopped — generating feedback…', 'info');
+  hideConfRing();
+  hideHoldRing();
+  emitFeedback(false);
+}
+
+function coachUpdate(landmarks, calibResult) {
+  const s = coach.state;
+  if (s === 'idle' || s === 'complete' || s === 'stopped') return;
+
+  // ── Calibration phase ──
+  if (s === 'calibrating') {
+    if (calibResult.ready) {
+      coach.state = 'coaching';
+      setUI('coaching');
+      speakStep();
+    } else {
+      const now = Date.now();
+      if (now - coach.lastCalMsg >= CAL_COOLDOWN && calibResult.message) {
+        coach.lastCalMsg = now;
+        setOverlay(calibResult.message, 'warning');
+        speak(calibResult.message);
+      }
+    }
+    return;
+  }
+
+  // ── Coaching phase ──
+  if (s === 'coaching') {
+    if (!landmarks || coach.advancing) return;
+
+    // Gate: feet must be real for REQUIRED_LEG_FRAMES consecutive frames
+    const lAnk = landmarks[LM.L_ANKLE], rAnk = landmarks[LM.R_ANKLE];
+    const leftOk  = vis(lAnk)  && isFootReal(landmarks[LM.L_HIP],  landmarks[LM.L_KNEE],  lAnk);
+    const rightOk = vis(rAnk) && isFootReal(landmarks[LM.R_HIP], landmarks[LM.R_KNEE], rAnk);
+    coach.legsOk = (leftOk && rightOk) ? coach.legsOk + 1 : 0;
+
+    if (coach.legsOk < REQUIRED_LEG_FRAMES) {
+      setOverlay('Step back — your full body needs to be visible.', 'warning');
+      const now = Date.now();
+      if (now - coach.lastInstrMsg >= INSTR_COOLDOWN) {
+        coach.lastInstrMsg = now;
+        speak("I can't see your feet. Step back until your whole body is in frame.");
+      }
+      hideConfRing();
+      return;
+    }
+
+    // Mid-pose calibration (lightweight — skips distance/facing checks)
+    const midCal = runMidPoseCalibration(landmarks);
+    if (!midCal.ready) {
+      coach.passCount = 0;
+      const now = Date.now();
+      if (now - coach.lastInstrMsg >= INSTR_COOLDOWN && midCal.message) {
+        coach.lastInstrMsg = now;
+        setOverlay(midCal.message, 'warning');
+        speak(midCal.message);
+      }
+      hideConfRing();
+      return;
+    }
+
+    const step   = coach.pose.steps[coach.stepIdx];
+    const result = step.check(landmarks);
+
+    updateConfRing(Math.round((coach.passCount / PASS_FRAMES) * 100), result.pass);
+
+    if (result.pass) {
+      if (++coach.passCount >= PASS_FRAMES) {
+        coach.passCount  = 0;
+        coach.advancing  = true;
+        coach.stepResults.push({ label: step.label, score: result.score, pass: true });
+        speak(step.confirmText, true);
+        setOverlay(step.confirmText, 'success');
+        hideConfRing();
+        renderPoseSteps();
+
+        const isLast = coach.stepIdx + 1 >= coach.pose.steps.length;
+        setTimeout(() => {
+          if (coach.state === 'stopped') return;
+          if (isLast) {
+            enterHold();
+          } else {
+            coach.stepIdx++;
+            coach.advancing    = false;
+            coach.lastInstrMsg = 0;
+            speakStep();
+            renderPoseSteps();
+          }
+        }, 2200);
+      }
+    } else {
+      coach.passCount = 0;
+      const now = Date.now();
+      if (now - coach.lastInstrMsg >= INSTR_COOLDOWN) {
+        coach.lastInstrMsg = now;
+        const msg = result.note ? `${result.note} — ${step.corrective}` : (step.corrective || step.instruction);
+        setOverlay(msg, 'warning');
+        speak(msg);
+      }
+    }
+    return;
+  }
+
+  // ── Holding phase ──
+  if (s === 'holding') {
+    const elapsed   = Date.now() - coach.holdStart;
+    const remaining = Math.max(0, Math.ceil((HOLD_MS - elapsed) / 1000));
+    setOverlay(`Hold the pose… ${remaining}`, 'hold');
+    updateHoldRing(elapsed);
+    DOM.stepProgress.textContent = `Hold — ${remaining}s remaining`;
+
+    if (elapsed >= HOLD_MS) {
+      coach.state = 'complete';
+      setUI('complete');
+      speak('Excellent! You can relax now.', true);
+      setOverlay('Excellent! Relax now. 🎉', 'success');
+      hideHoldRing();
+      emitFeedback(true);
+    }
+  }
+}
+
+function speakStep() {
+  if (['stopped', 'complete'].includes(coach.state)) return;
+  coach.state = 'coaching';
+  const step = coach.pose.steps[coach.stepIdx];
+  coach.lastInstrMsg = Date.now();
+  setOverlay(step.instruction, 'info');
+  speak(step.instruction);
+  DOM.stepProgress.textContent = `Step ${coach.stepIdx + 1} of ${coach.pose.steps.length} — ${step.label}`;
+}
+
+function enterHold() {
+  coach.state     = 'holding';
+  coach.holdStart = Date.now();
+  speak('Great! Hold the pose for 3 seconds.', true);
+  setOverlay('Hold the pose for 3 seconds…', 'hold');
+  showHoldRing();
+  hideConfRing();
+}
+
+function emitFeedback(completed) {
+  while (coach.stepResults.length < coach.pose.steps.length) {
+    const step = coach.pose.steps[coach.stepResults.length];
+    coach.stepResults.push({ label: step.label, score: 0, pass: false });
+  }
+  const { html, accuracy } = generateFeedback(coach.pose.name, coach.stepResults, completed);
+  DOM.feedbackArea.innerHTML = html;
+  DOM.feedbackArea.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  DOM.accuracyBadge.textContent     = `Last: ${accuracy}%`;
+  DOM.accuracyBadge.style.display   = 'inline-block';
+}
+
+
+// ═══════════════════════════════════════════════════════════════
+//  UI HELPERS
+// ═══════════════════════════════════════════════════════════════
+
+// All DOM refs in one place
+const DOM = {
+  overlay:       document.getElementById('overlay'),
+  feedbackArea:  document.getElementById('feedback-area'),
+  accuracyBadge: document.getElementById('accuracy-badge'),
+  stepProgress:  document.getElementById('step-progress'),
+  btnStart:      document.getElementById('btn-start'),
+  btnStop:       document.getElementById('btn-stop'),
+  poseSelect:    document.getElementById('pose-select'),
+  noCameraMsg:   document.getElementById('no-camera-msg'),
+  noCameraText:  document.getElementById('no-camera-text'),
+  video:         document.getElementById('webcam'),
+  canvas:        document.getElementById('pose-canvas'),
+  confWrap:      document.getElementById('confidence-wrap'),
+  confRingFg:    document.getElementById('conf-ring-fg'),
+  confPct:       document.getElementById('conf-pct'),
+  holdWrap:      document.getElementById('hold-ring-wrap'),
+  holdRingFg:    document.getElementById('hold-ring-fg'),
+  holdCount:     document.getElementById('hold-count'),
+  poseCardName:  document.getElementById('pose-card-name'),
+  poseCardDesc:  document.getElementById('pose-card-desc'),
+  poseCardSteps: document.getElementById('pose-card-steps'),
+};
+
+function setOverlay(text, type) {
+  DOM.overlay.textContent = text || '';
+  DOM.overlay.className   = type ? `ov-${type}` : '';
+  DOM.overlay.style.opacity = text ? '1' : '0';
+}
+
+function setUI(state) {
+  const running = ['calibrating', 'coaching', 'holding'].includes(state);
+  DOM.btnStart.disabled   = running;
+  DOM.btnStop.disabled    = !running;
+  DOM.poseSelect.disabled = running;
+  if (!running) DOM.stepProgress.textContent = '';
+}
+
+// Confidence ring — shows progress toward PASS_FRAMES for the current step
+const CIRC_CONF = 2 * Math.PI * 30;
+function updateConfRing(pct, passing) {
+  DOM.confWrap.classList.add('visible');
+  DOM.confRingFg.style.strokeDashoffset = CIRC_CONF * (1 - pct / 100);
+  DOM.confRingFg.style.stroke = passing ? 'var(--accent)' : 'var(--warn)';
+  DOM.confPct.textContent     = pct + '%';
+  DOM.confPct.style.fill      = passing ? 'var(--accent)' : 'var(--warn)';
+}
+function hideConfRing() {
+  DOM.confWrap.classList.remove('visible');
+  DOM.confRingFg.style.strokeDashoffset = CIRC_CONF;
+  DOM.confPct.textContent = '0%';
+}
+
+// Hold countdown ring
+const CIRC_HOLD = 2 * Math.PI * 62;
+function updateHoldRing(elapsed) {
+  DOM.holdRingFg.style.strokeDashoffset = CIRC_HOLD * (1 - Math.min(1, elapsed / HOLD_MS));
+  DOM.holdCount.textContent = Math.max(0, Math.ceil((HOLD_MS - elapsed) / 1000));
+}
+function showHoldRing() { DOM.holdWrap.classList.add('visible'); DOM.holdRingFg.style.strokeDashoffset = CIRC_HOLD; }
+function hideHoldRing() { DOM.holdWrap.classList.remove('visible'); }
+
+// Sidebar pose card
+function renderPoseCard(pose) {
+  DOM.poseCardName.textContent = pose.name;
+  DOM.poseCardDesc.textContent = pose.desc;
+  DOM.poseCardSteps.innerHTML  = pose.steps.map((s, i) => `
+    <div class="pose-step-chip" id="step-chip-${i}">
+      <span class="pose-step-num">${i + 1}</span>${s.label}
+    </div>`).join('');
+}
+
+function renderPoseSteps() {
+  if (!coach.pose) return;
+  coach.pose.steps.forEach((_, i) => {
+    const el = document.getElementById(`step-chip-${i}`);
+    if (!el) return;
+    el.className = 'pose-step-chip' + (i < coach.stepIdx ? ' done' : i === coach.stepIdx ? ' active' : '');
+  });
+}
+
+
+// ═══════════════════════════════════════════════════════════════
+//  MEDIAPIPE DRAW
+// ═══════════════════════════════════════════════════════════════
+function drawFrame(results) {
+  const canvas = DOM.canvas;
+  if (results.image) {
+    const w = results.image.width  || results.image.videoWidth  || 1280;
+    const h = results.image.height || results.image.videoHeight || 720;
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  }
+
+  const ctx = canvas.getContext('2d');
+  ctx.save();
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.translate(canvas.width, 0);
+  ctx.scale(-1, 1);
+  if (results.image) ctx.drawImage(results.image, 0, 0, canvas.width, canvas.height);
+
+  if (results.poseLandmarks) {
+    const vl = results.poseLandmarks.map(lm => vis(lm) ? lm : undefined);
+    drawConnectors(ctx, vl, POSE_CONNECTIONS, { color: 'rgba(99,102,241,0.85)', lineWidth: 2.5 });
+    drawLandmarks(ctx, vl, { color: '#6366f1', lineWidth: 1.5, radius: 4, fillColor: 'rgba(99,102,241,0.25)' });
+  }
+  ctx.restore();
+}
+
+function onResults(results) {
+  drawFrame(results);
+  if (coach.state === 'idle') return;
+  const landmarks    = results.poseLandmarks || null;
+  const calibResult  = runCalibration(landmarks);
+  coachUpdate(landmarks, calibResult);
+}
+
+
+// ═══════════════════════════════════════════════════════════════
+//  BOOT
+// ═══════════════════════════════════════════════════════════════
+window.addEventListener('DOMContentLoaded', () => {
+  window.speechSynthesis.getVoices();
+  window.speechSynthesis.onvoiceschanged = () => window.speechSynthesis.getVoices();
+
+  // Populate pose card on load and on dropdown change
+  renderPoseCard(POSES[DOM.poseSelect.value]);
+  DOM.poseSelect.addEventListener('change', () => renderPoseCard(POSES[DOM.poseSelect.value]));
+
+  DOM.btnStart.addEventListener('click', () => {
+    const poseDef = POSES[DOM.poseSelect.value];
+    if (!poseDef) return;
+    DOM.feedbackArea.innerHTML = `<div id="feedback-empty"><span class="empty-icon">⏳</span><span>Session in progress…</span></div>`;
+    DOM.accuracyBadge.style.display = 'none';
+    coachStart(poseDef);
+  });
+
+  DOM.btnStop.addEventListener('click', coachStop);
+
+  const poseMP = new Pose({
+    locateFile: file => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`,
+  });
+  poseMP.setOptions({
+    modelComplexity: 1,
+    smoothLandmarks: true,
+    enableSegmentation: false,
+    smoothSegmentation: false,
+    minDetectionConfidence: 0.55,
+    minTrackingConfidence: 0.55,
+  });
+  poseMP.onResults(onResults);
+
+  const cam = new Camera(DOM.video, {
+    onFrame: async () => { await poseMP.send({ image: DOM.video }); },
+    width: 1280,
+    height: 720,
+  });
+
+  cam.start()
+    .then(() => {
+      DOM.noCameraMsg.style.display = 'none';
+      DOM.video.addEventListener('loadedmetadata', () => {
+        DOM.canvas.width  = DOM.video.videoWidth  || 1280;
+        DOM.canvas.height = DOM.video.videoHeight || 720;
+      });
+    })
+    .catch(err => {
+      DOM.noCameraMsg.classList.add('error');
+      DOM.noCameraText.textContent = 'Camera access denied. Please allow camera permissions and try again.';
+      console.error('Camera error:', err);
+    });
+});
