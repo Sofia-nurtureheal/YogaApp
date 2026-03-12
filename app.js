@@ -173,6 +173,42 @@ function checkChestOpen(lm) {
   const tilt = vertAngle(mid(lm[LM.L_SHOULDER], lm[LM.R_SHOULDER]), mid(lm[LM.L_HIP], lm[LM.R_HIP]));
   return { pass: tilt <= 12, score: Math.max(0, Math.round(100 - tilt * 6)) };
 }
+function checkSingleBalanceRight(lm){
+  const needed=[LM.L_HIP,LM.L_KNEE,LM.L_ANKLE,LM.R_HIP,LM.R_KNEE,LM.R_ANKLE];
+  if(!needed.every(i=>vis(lm[i]))) return {pass:false,score:0};
+
+  const leftAngle=calcAngle(lm[LM.L_HIP],lm[LM.L_KNEE],lm[LM.L_ANKLE]);
+  const rightLift=lm[LM.R_KNEE].y < lm[LM.L_KNEE].y;
+
+  const pass=leftAngle>160 && rightLift;
+  const score=scoreFromAngle(leftAngle,165,180);
+
+  return {pass,score};
+}
+function checkSingleBalanceLeft(lm){
+  const needed=[LM.L_HIP,LM.L_KNEE,LM.L_ANKLE,LM.R_HIP,LM.R_KNEE,LM.R_ANKLE];
+  if(!needed.every(i=>vis(lm[i]))) return {pass:false,score:0};
+
+  const rightAngle=calcAngle(lm[LM.R_HIP],lm[LM.R_KNEE],lm[LM.R_ANKLE]);
+  const leftLift=lm[LM.L_KNEE].y < lm[LM.R_KNEE].y;
+
+  const pass=rightAngle>160 && leftLift;
+  const score=scoreFromAngle(rightAngle,165,180);
+
+  return {pass,score};
+}
+function checkSingleArmReachRight(lm){
+  if(!vis(lm[LM.R_WRIST]) || !vis(lm[LM.R_SHOULDER])) return {pass:false,score:0};
+
+  const armUp=lm[LM.R_WRIST].y < lm[LM.R_SHOULDER].y;
+  return {pass:armUp,score:armUp?100:40};
+}
+function checkSingleArmReachLeft(lm){
+  if(!vis(lm[LM.L_WRIST]) || !vis(lm[LM.L_SHOULDER])) return {pass:false,score:0};
+
+  const armUp=lm[LM.L_WRIST].y < lm[LM.L_SHOULDER].y;
+  return {pass:armUp,score:armUp?100:40};
+}
 
 
 // ═══════════════════════════════════════════════════════════════
@@ -210,6 +246,62 @@ const POSES = {
       { label: 'Chest Openness', instruction: 'Open your chest and keep your torso tall.',        corrective: 'Open your chest and avoid rounding your upper back.', confirmText: 'Beautiful open chest.',   check: checkChestOpen     },
     ],
   },
+  single_balance_right:{
+id:'single_balance_right',
+name:'Single Foot Balance (Right)',
+desc:'Balance on left foot while raising right knee.',
+steps:[
+{
+label:'Balance',
+instruction:'Lift your right knee and balance on left foot.',
+corrective:'Lift your right knee higher and balance.',
+confirmText:'Great balance!',
+check:checkSingleBalanceRight
+}
+]
+},
+  single_balance_left:{
+id:'single_balance_left',
+name:'Single Foot Balance (Left)',
+desc:'Balance on right foot while raising left knee.',
+steps:[
+{
+label:'Balance',
+instruction:'Lift your left knee and balance on right foot.',
+corrective:'Lift your left knee higher.',
+confirmText:'Nice balance!',
+check:checkSingleBalanceLeft
+}
+]
+},
+  single_arm_reach_right:{
+id:'single_arm_reach_right',
+name:'Single Leg Balance + Arm Reach (Right)',
+desc:'Balance and reach right arm forward.',
+steps:[
+{
+label:'Reach Forward',
+instruction:'Lift right leg and reach right arm forward.',
+corrective:'Raise your right arm forward.',
+confirmText:'Good reach!',
+check:checkSingleArmReachRight
+}
+]
+},
+  single_arm_reach_left:{
+id:'single_arm_reach_left',
+name:'Single Leg Balance + Arm Reach (Left)',
+desc:'Balance and reach left arm forward.',
+steps:[
+{
+label:'Reach Forward',
+instruction:'Lift left leg and reach left arm forward.',
+corrective:'Raise your left arm forward.',
+confirmText:'Nice reach!',
+check:checkSingleArmReachLeft
+}
+]
+},
 };
 
 const FEEDBACK_TIPS = {
