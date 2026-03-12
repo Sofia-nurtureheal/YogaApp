@@ -109,6 +109,30 @@ function checkFeetWide(lm) {
   return { pass: ratio >= 1.15, score: Math.min(100, Math.round(ratio * 80)) };
 }
 
+function checkArmsWide(lm) {
+  const needed = [LM.L_SHOULDER, LM.L_ELBOW, LM.L_WRIST, LM.R_SHOULDER, LM.R_ELBOW, LM.R_WRIST];
+  if (!needed.every(i => vis(lm[i]))) return { pass: false, score: 0, note: 'arms not fully visible' };
+  const shoulderSpan = Math.abs(lm[LM.L_SHOULDER].x - lm[LM.R_SHOULDER].x);
+  const wristSpan    = Math.abs(lm[LM.L_WRIST].x - lm[LM.R_WRIST].x);
+  const spreadRatio  = shoulderSpan > 0 ? wristSpan / shoulderSpan : 0;
+  const lShY = lm[LM.L_SHOULDER].y, rShY = lm[LM.R_SHOULDER].y;
+  const lHeightOk = Math.abs(lm[LM.L_WRIST].y - lShY) < 0.20;
+  const rHeightOk = Math.abs(lm[LM.R_WRIST].y - rShY) < 0.20;
+  const lElbow = calcAngle(lm[LM.L_SHOULDER], lm[LM.L_ELBOW], lm[LM.L_WRIST]);
+  const rElbow = calcAngle(lm[LM.R_SHOULDER], lm[LM.R_ELBOW], lm[LM.R_WRIST]);
+  const elbowsOk = lElbow >= 130 && rElbow >= 130;
+  const pass = spreadRatio >= 2.0 && lHeightOk && rHeightOk && elbowsOk;
+  const spreadScore = Math.min(100, Math.round((spreadRatio / 2.5) * 100));
+  const heightScore = Math.round(
+    (Math.max(0, 100 - Math.abs(lm[LM.L_WRIST].y - lShY) * 400) +
+     Math.max(0, 100 - Math.abs(lm[LM.R_WRIST].y - rShY) * 400)) / 2
+  );
+  const elbowScore = Math.round(
+    (scoreFromAngle(lElbow, 150, 190, 25) + scoreFromAngle(rElbow, 150, 190, 25)) / 2
+  );
+  return { pass, score: Math.round(spreadScore * 0.5 + heightScore * 0.3 + elbowScore * 0.2) };
+}
+
 function checkWideKneeBend(lm) {
   const needed = [LM.L_HIP, LM.L_KNEE, LM.L_ANKLE, LM.R_HIP, LM.R_KNEE, LM.R_ANKLE];
   if (!needed.every(i => vis(lm[i]))) return { pass: false, score: 0 };
@@ -302,6 +326,16 @@ check:checkSingleArmReachLeft
 }
 ]
 },
+  star_hold: {
+    id: 'star_hold',
+    name: 'Star Hold',
+    desc: 'Iconic full-body star shape — feet wide, both arms extended straight out to the sides.',
+    steps: [
+      { label: 'Feet Wide',  instruction: 'Step your feet wide — beyond shoulder width.',  corrective: 'Spread your feet wider, past your shoulders.',        confirmText: 'Great wide stance.',       check: checkFeetWide    },
+      { label: 'Arms Out',   instruction: 'Extend both arms straight out to your sides.',  corrective: 'Raise your arms to shoulder height and extend them.', confirmText: 'Arms wide — perfect star!', check: checkArmsWide    },
+      { label: 'Torso Tall', instruction: 'Stand tall and keep your torso upright.',       corrective: 'Engage your core — stand tall without leaning.',      confirmText: 'Great upright posture.',   check: checkTorsoUpright },
+    ],
+  },
 };
 
 const FEEDBACK_TIPS = {
@@ -315,6 +349,9 @@ const FEEDBACK_TIPS = {
   'Arms Overhead':   'Extend your arms fully and straighten your elbows.',
   'Chest Openness':  'Avoid rounding your upper back — open up through the chest.',
   'Base Stance':     'Make sure your feet are hip-width and evenly grounded.',
+  'Feet Wide':       'Step out further — feet should be wider than your shoulders.',
+  'Arms Out':        'Lift your arms to shoulder height and extend them straight out to the sides.',
+  'Torso Tall':      'Engage your core, stand tall, and avoid leaning to either side.',
 };
 
 
