@@ -209,6 +209,37 @@ function checkSingleArmReachLeft(lm){
   const armUp=lm[LM.L_WRIST].y < lm[LM.L_SHOULDER].y;
   return {pass:armUp,score:armUp?100:40};
 }
+function checkSquat(lm){
+
+const needed=[
+LM.L_HIP,LM.L_KNEE,LM.L_ANKLE,
+LM.R_HIP,LM.R_KNEE,LM.R_ANKLE
+];
+
+if(!needed.every(i=>vis(lm[i]))) return {pass:false,score:0};
+
+const leftKneeAngle=calcAngle(
+lm[LM.L_HIP],
+lm[LM.L_KNEE],
+lm[LM.L_ANKLE]
+);
+
+const rightKneeAngle=calcAngle(
+lm[LM.R_HIP],
+lm[LM.R_KNEE],
+lm[LM.R_ANKLE]
+);
+
+const squatDepth=(leftKneeAngle<120 && rightKneeAngle<120);
+
+const score=(leftKneeAngle+rightKneeAngle)/2;
+
+return{
+pass:squatDepth,
+score:Math.min(100,score)
+};
+
+}
 
 
 // ═══════════════════════════════════════════════════════════════
@@ -299,6 +330,34 @@ instruction:'Lift left leg and reach left arm forward.',
 corrective:'Raise your left arm forward.',
 confirmText:'Nice reach!',
 check:checkSingleArmReachLeft
+}
+]
+},
+  squat_hold:{
+id:'squat_hold',
+name:'Squat Hold',
+desc:'Feet shoulder width and hold a squat position.',
+steps:[
+{
+label:'Squat Down',
+instruction:'Bend knees and push hips back.',
+corrective:'Lower your hips and keep knees bent.',
+confirmText:'Nice squat!',
+check:checkSquat
+}
+]
+},
+  squat_transition:{
+id:'squat_transition',
+name:'Squat → Stand Transition',
+desc:'Move slowly from squat to standing.',
+steps:[
+{
+label:'Squat Down',
+instruction:'Bend knees and push hips back.',
+corrective:'Lower your hips and keep knees bent.',
+confirmText:'Good movement!',
+check:checkSquat
 }
 ]
 },
