@@ -222,16 +222,42 @@ function checkSingleBalanceLeft(lm){
   return {pass,score};
 }
 function checkSingleArmReachRight(lm){
-  if(!vis(lm[LM.R_WRIST]) || !vis(lm[LM.R_SHOULDER])) return {pass:false,score:0};
 
-  const armUp=lm[LM.R_WRIST].y < lm[LM.R_SHOULDER].y;
-  return {pass:armUp,score:armUp?100:40};
+  const needed=[
+    LM.R_HIP,LM.R_KNEE,LM.R_ANKLE,
+    LM.L_KNEE,
+    LM.R_WRIST,LM.R_SHOULDER
+  ];
+
+  if(!needed.every(i=>vis(lm[i]))) return {pass:false,score:0};
+
+  const rightAngle=calcAngle(lm[LM.R_HIP],lm[LM.R_KNEE],lm[LM.R_ANKLE]);
+  const leftLift=lm[LM.L_KNEE].y < lm[LM.R_KNEE].y;
+
+  const armForward=lm[LM.R_WRIST].y < lm[LM.R_SHOULDER].y;
+
+  const pass = rightAngle>160 && leftLift && armForward;
+
+  return {pass,score:pass?100:50};
 }
 function checkSingleArmReachLeft(lm){
-  if(!vis(lm[LM.L_WRIST]) || !vis(lm[LM.L_SHOULDER])) return {pass:false,score:0};
 
-  const armUp=lm[LM.L_WRIST].y < lm[LM.L_SHOULDER].y;
-  return {pass:armUp,score:armUp?100:40};
+  const needed=[
+    LM.L_HIP,LM.L_KNEE,LM.L_ANKLE,
+    LM.R_KNEE,
+    LM.L_WRIST,LM.L_SHOULDER
+  ];
+
+  if(!needed.every(i=>vis(lm[i]))) return {pass:false,score:0};
+
+  const leftAngle=calcAngle(lm[LM.L_HIP],lm[LM.L_KNEE],lm[LM.L_ANKLE]);
+  const rightLift=lm[LM.R_KNEE].y < lm[LM.L_KNEE].y;
+
+  const armForward=lm[LM.L_WRIST].y < lm[LM.L_SHOULDER].y;
+
+  const pass = leftAngle>160 && rightLift && armForward;
+
+  return {pass,score:pass?100:50};
 }
 
 
@@ -270,61 +296,119 @@ const POSES = {
       { label: 'Chest Openness', instruction: 'Open your chest and keep your torso tall.',        corrective: 'Open your chest and avoid rounding your upper back.', confirmText: 'Beautiful open chest.',   check: checkChestOpen     },
     ],
   },
-  single_balance_right:{
-id:'single_balance_right',
-name:'Single Foot Balance (Right)',
-desc:'Balance on left foot while raising right knee.',
-steps:[
-{
-label:'Balance',
-instruction:'Lift your right knee and balance on left foot.',
-corrective:'Lift your right knee higher and balance.',
-confirmText:'Great balance!',
-check:checkSingleBalanceRight
-}
-]
+single_foot_right:{
+  id:'single_foot_right',
+  name:'Single Foot Balance (Right)',
+  desc:'Balance on your right foot while lifting the left knee and extending arms for stability.',
+  steps:[
+    {
+      label:'Right Foot Grounded',
+      instruction:'Stand firmly on your right foot.',
+      corrective:'Keep your right foot stable on the ground.',
+      confirmText:'Good base!',
+      check:checkRightFootGrounded
+    },
+    {
+      label:'Left Knee Lift',
+      instruction:'Lift your left knee towards your chest.',
+      corrective:'Lift your knee higher.',
+      confirmText:'Nice knee lift!',
+      check:checkLeftKneeLift
+    },
+    {
+      label:'Arm Balance',
+      instruction:'Extend your arms out to the sides parallel to the floor.',
+      corrective:'Raise your arms sideways for balance.',
+      confirmText:'Great balance!',
+      check:checkArmsBalance
+    }
+  ]
 },
-  single_balance_left:{
-id:'single_balance_left',
-name:'Single Foot Balance (Left)',
-desc:'Balance on right foot while raising left knee.',
-steps:[
-{
-label:'Balance',
-instruction:'Lift your left knee and balance on right foot.',
-corrective:'Lift your left knee higher.',
-confirmText:'Nice balance!',
-check:checkSingleBalanceLeft
-}
-]
+
+single_foot_left:{
+  id:'single_foot_left',
+  name:'Single Foot Balance (Left)',
+  desc:'Balance on your left foot while lifting the right knee and extending arms for stability.',
+  steps:[
+    {
+      label:'Left Foot Grounded',
+      instruction:'Stand firmly on your left foot.',
+      corrective:'Keep your left foot stable.',
+      confirmText:'Good base!',
+      check:checkLeftFootGrounded
+    },
+    {
+      label:'Right Knee Lift',
+      instruction:'Lift your right knee towards your chest.',
+      corrective:'Lift your knee higher.',
+      confirmText:'Nice knee lift!',
+      check:checkRightKneeLift
+    },
+    {
+      label:'Arm Balance',
+      instruction:'Extend your arms out to the sides parallel to the floor.',
+      corrective:'Raise your arms sideways.',
+      confirmText:'Great balance!',
+      check:checkArmsBalance
+    }
+  ]
 },
-  single_arm_reach_right:{
-id:'single_arm_reach_right',
-name:'Single Leg Balance + Arm Reach (Right)',
-desc:'Balance and reach right arm forward.',
-steps:[
-{
-label:'Reach Forward',
-instruction:'Lift right leg and reach right arm forward.',
-corrective:'Raise your right arm forward.',
-confirmText:'Good reach!',
-check:checkSingleArmReachRight
-}
-]
+
+single_leg_arm_right: {
+  id:'single_leg_arm_right',
+  name:'Single-Leg Balance + Arm Reach (Right)',
+  desc:'Stand on right leg and extend left arm forward.',
+  steps:[
+    {
+      label:'Right Leg Balance',
+      instruction:'Stand on your right leg.',
+      corrective:'Keep your right leg straight.',
+      confirmText:'Right leg stable.',
+      check:checkRightLegStraight
+    },
+    {
+      label:'Left Knee Lift',
+      instruction:'Lift your left knee slightly.',
+      corrective:'Raise your left knee.',
+      confirmText:'Left knee lifted.',
+      check:checkLeftKneeLift
+    },
+    {
+      label:'Left Arm Reach',
+      instruction:'Extend your left arm forward.',
+      corrective:'Reach your left arm forward.',
+      confirmText:'Nice arm reach.',
+      check:checkLeftArmForward
+    }
+  ]
 },
-  single_arm_reach_left:{
-id:'single_arm_reach_left',
-name:'Single Leg Balance + Arm Reach (Left)',
-desc:'Balance and reach left arm forward.',
-steps:[
-{
-label:'Reach Forward',
-instruction:'Lift left leg and reach left arm forward.',
-corrective:'Raise your left arm forward.',
-confirmText:'Nice reach!',
-check:checkSingleArmReachLeft
-}
-]
+single_leg_arm_left: {
+  id:'single_leg_arm_left',
+  name:'Single-Leg Balance + Arm Reach (Left)',
+  desc:'Stand on left leg and extend right arm forward.',
+  steps:[
+    {
+      label:'Left Leg Balance',
+      instruction:'Stand on your left leg.',
+      corrective:'Keep your left leg straight.',
+      confirmText:'Left leg stable.',
+      check:checkLeftLegStraight
+    },
+    {
+      label:'Right Knee Lift',
+      instruction:'Lift your right knee slightly.',
+      corrective:'Raise your right knee.',
+      confirmText:'Right knee lifted.',
+      check:checkRightKneeLift
+    },
+    {
+      label:'Right Arm Reach',
+      instruction:'Extend your right arm forward.',
+      corrective:'Reach your right arm forward.',
+      confirmText:'Nice arm reach.',
+      check:checkRightArmForward
+    }
+  ]
 },
   star_hold: {
     id: 'star_hold',
