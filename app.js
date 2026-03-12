@@ -658,6 +658,7 @@ let coach = {
 function coachStart(poseDef) {
   _lastSpoken = '';
   resetCal();
+   renderPoseCard(poseDef);   // ⭐ ADD THIS LINE
   Object.assign(coach, {
     state: 'calibrating', pose: poseDef,
     stepIdx: 0, passCount: 0, stepResults: [],
@@ -808,6 +809,8 @@ function speakStep() {
   setOverlay(step.instruction, 'info');
   speak(step.instruction);
   DOM.stepProgress.textContent = `Step ${coach.stepIdx + 1} of ${coach.pose.steps.length} — ${step.label}`;
+  renderPoseCard(poseDef);
+renderPoseSteps();
 }
 
 function enterHold() {
