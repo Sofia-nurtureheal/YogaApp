@@ -259,6 +259,87 @@ function checkSingleArmReachLeft(lm){
 
   return {pass,score:pass?100:50};
 }
+function checkRightFootGrounded(lm){
+  if(!vis(lm[LM.R_HIP]) || !vis(lm[LM.R_KNEE]) || !vis(lm[LM.R_ANKLE]))
+    return {pass:false,score:0};
+
+  const angle = calcAngle(lm[LM.R_HIP],lm[LM.R_KNEE],lm[LM.R_ANKLE]);
+
+  return {pass:angle>160,score:scoreFromAngle(angle,165,180)};
+}
+
+function checkLeftFootGrounded(lm){
+  if(!vis(lm[LM.L_HIP]) || !vis(lm[LM.L_KNEE]) || !vis(lm[LM.L_ANKLE]))
+    return {pass:false,score:0};
+
+  const angle = calcAngle(lm[LM.L_HIP],lm[LM.L_KNEE],lm[LM.L_ANKLE]);
+
+  return {pass:angle>160,score:scoreFromAngle(angle,165,180)};
+}
+
+function checkLeftKneeLift(lm){
+  if(!vis(lm[LM.L_KNEE]) || !vis(lm[LM.R_KNEE]))
+    return {pass:false,score:0};
+
+  const lifted = lm[LM.L_KNEE].y < lm[LM.R_KNEE].y;
+
+  return {pass:lifted,score:lifted?100:40};
+}
+
+function checkRightKneeLift(lm){
+  if(!vis(lm[LM.R_KNEE]) || !vis(lm[LM.L_KNEE]))
+    return {pass:false,score:0};
+
+  const lifted = lm[LM.R_KNEE].y < lm[LM.L_KNEE].y;
+
+  return {pass:lifted,score:lifted?100:40};
+}
+
+function checkArmsBalance(lm){
+  if(!vis(lm[LM.L_WRIST]) || !vis(lm[LM.R_WRIST]))
+    return {pass:false,score:0};
+
+  const armsLevel =
+    Math.abs(lm[LM.L_WRIST].y - lm[LM.R_WRIST].y) < 0.15;
+
+  return {pass:armsLevel,score:armsLevel?100:50};
+}
+
+function checkRightLegStraight(lm){
+  if(!vis(lm[LM.R_HIP]) || !vis(lm[LM.R_KNEE]) || !vis(lm[LM.R_ANKLE]))
+    return {pass:false,score:0};
+
+  const angle = calcAngle(lm[LM.R_HIP],lm[LM.R_KNEE],lm[LM.R_ANKLE]);
+
+  return {pass:angle>160,score:scoreFromAngle(angle,165,180)};
+}
+
+function checkLeftLegStraight(lm){
+  if(!vis(lm[LM.L_HIP]) || !vis(lm[LM.L_KNEE]) || !vis(lm[LM.L_ANKLE]))
+    return {pass:false,score:0};
+
+  const angle = calcAngle(lm[LM.L_HIP],lm[LM.L_KNEE],lm[LM.L_ANKLE]);
+
+  return {pass:angle>160,score:scoreFromAngle(angle,165,180)};
+}
+
+function checkLeftArmForward(lm){
+  if(!vis(lm[LM.L_WRIST]) || !vis(lm[LM.L_SHOULDER]))
+    return {pass:false,score:0};
+
+  const forward = lm[LM.L_WRIST].y < lm[LM.L_SHOULDER].y;
+
+  return {pass:forward,score:forward?100:40};
+}
+
+function checkRightArmForward(lm){
+  if(!vis(lm[LM.R_WRIST]) || !vis(lm[LM.R_SHOULDER]))
+    return {pass:false,score:0};
+
+  const forward = lm[LM.R_WRIST].y < lm[LM.R_SHOULDER].y;
+
+  return {pass:forward,score:forward?100:40};
+}
 
 
 // ═══════════════════════════════════════════════════════════════
