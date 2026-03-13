@@ -501,6 +501,32 @@ single_leg_arm_left: {
       { label: 'Torso Tall', instruction: 'Stand tall and keep your torso upright.',       corrective: 'Engage your core — stand tall without leaning.',      confirmText: 'Great upright posture.',   check: checkTorsoUpright },
     ],
   },
+
+  high_plank: {
+    id: 'high_plank',
+    name: 'High Plank Hold',
+    desc: 'Full plank on straight arms — body forms a straight line from head to heels. Turn sideways to the camera.',
+    sideView: true,
+    steps: [
+      { label: 'Shoulder Stack', instruction: 'Place hands directly under your shoulders.',          corrective: 'Shift hands until wrists are directly below your shoulders.',         confirmText: 'Shoulders stacked.',    check: checkShoulderStack  },
+      { label: 'Arms Extended',  instruction: 'Fully straighten your arms — lock out your elbows.', corrective: 'Extend your arms completely — no bent elbows.',                       confirmText: 'Arms fully extended.',  check: checkArmsExtended   },
+      { label: 'Body Alignment', instruction: 'Form a straight line from head to heels.',            corrective: 'Brace your core and glutes — align hips with shoulders and ankles.', confirmText: 'Perfect alignment!',    check: checkPlankAlignment },
+      { label: 'Hips Level',     instruction: 'Keep hips level — not sagging or piking up.',        corrective: 'Squeeze glutes to lift if sagging, or lower slowly if piking.',       confirmText: 'Hips are level.',       check: checkHipHeight      },
+    ],
+  },
+
+  forearm_plank: {
+    id: 'forearm_plank',
+    name: 'Forearm Plank Hold',
+    desc: 'Plank on forearms — elbows under shoulders, body straight. Turn sideways to the camera.',
+    sideView: true,
+    steps: [
+      { label: 'Forearms Down',  instruction: 'Place forearms flat on the ground — elbows under shoulders.', corrective: 'Press both elbow and wrist flat — full forearm on the ground.',    confirmText: 'Forearms are down.',    check: checkForearmDown    },
+      { label: 'Shoulder Stack', instruction: 'Stack shoulders directly over your elbows.',                  corrective: 'Shift forward or back until shoulders are over elbows.',           confirmText: 'Shoulders stacked.',    check: checkElbowUnderShoulder  },
+      { label: 'Body Alignment', instruction: 'Form a straight line from head to heels.',                    corrective: 'Engage your core — keep hips in line with shoulders and ankles.', confirmText: 'Perfect alignment!',    check: checkPlankAlignment },
+      { label: 'Hips Level',     instruction: 'Hold hips level — not sagging or piking.',                   corrective: 'Squeeze glutes and brace core to keep hips level.',               confirmText: 'Hips are level.',       check: checkHipHeight      },
+    ],
+  },
 };
 
 const FEEDBACK_TIPS = {
@@ -514,6 +540,11 @@ const FEEDBACK_TIPS = {
   'Arms Overhead':   'Extend your arms fully and straighten your elbows.',
   'Chest Openness':  'Avoid rounding your upper back — open up through the chest.',
   'Base Stance':     'Make sure your feet are hip-width and evenly grounded.',
+  'Shoulder Stack':  'Shift your hands/elbows until directly below your shoulders.',
+  'Arms Extended':   'Lock out both elbows fully — push the floor away.',
+  'Body Alignment':  'One rigid plank — brace abs and glutes, align hips with shoulders and ankles.',
+  'Hips Level':      'If hips sag, squeeze your glutes. If they pike, lower them slowly.',
+  'Forearms Down':   'Press the entire forearm flat — both elbow and wrist on the ground.',
   'Feet Wide':       'Step out further — feet should be wider than your shoulders.',
   'Arms Out':        'Lift your arms to shoulder height and extend them straight out to the sides.',
   'Torso Tall':      'Engage your core, stand tall, and avoid leaning to either side.',
@@ -574,6 +605,166 @@ function runCalibration(landmarks) {
 // Mid-pose calibration — skips distance and facing checks because arm
 // movements (especially overhead reach) shift shoulder span and nose
 // alignment, causing false "move closer / face camera" warnings mid-session.
+// ═══════════════════════════════════════════════════════════════
+//  SIDE-VIEW CALIBRATION  (planks)
+// ═══════════════════════════════════════════════════════════════
+let _sideCal = { missingCore: 0, stableFrames: 0 };
+const resetSideCal = () => { _sideCal = { missingCore: 0, stableFrames: 0 }; };
+const SIDE_STABLE_FRAMES = 25;
+
+function runSideCalibration(landmarks) {
+  if (!landmarks) return { ready: false, message: 'No pose detected.' };
+  const L = landmarks;
+
+  const core = [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_HIP, LM.R_HIP];
+  if (!core.every(i => L[i] && L[i].x != null && L[i].z != null)) {
+    _sideCal.stableFrames = 0;
+    if (++_sideCal.missingCore > 5) return { ready: false, message: 'Full body not visible — move back.' };
+    return { ready: false, message: null };
+  }
+  _sideCal.missingCore = 0;
+
+  // PRIMARY: Z-axis depth difference
+  // Facing camera: both shoulders at same z → zDiff ≈ 0
+  // Turned 90°:    one shoulder much closer → zDiff is large
+  const shZdiff  = Math.abs(L[LM.L_SHOULDER].z - L[LM.R_SHOULDER].z);
+  const hipZdiff = Math.abs(L[LM.L_HIP].z - L[LM.R_HIP].z);
+
+  // SECONDARY: X-span collapse (shoulders overlap horizontally when side-on)
+  const shXspan = Math.abs(L[LM.L_SHOULDER].x - L[LM.R_SHOULDER].x);
+
+  // Both must agree
+  const depthSignal = shZdiff > 0.15 && hipZdiff > 0.10;
+  const spanSignal  = shXspan < 0.15;
+  const isSideOn    = depthSignal && spanSignal;
+
+  if (!isSideOn) {
+    _sideCal.stableFrames = 0;
+    const progress = Math.round(Math.max(0, Math.min(100, (1 - shXspan / 0.22) * 100)));
+    return { ready: false, message: `Turn sideways — rotate 90° to face the side. (${progress}% there)` };
+  }
+
+  // Side-on this frame — count consecutive stable frames
+  _sideCal.stableFrames++;
+  if (_sideCal.stableFrames < SIDE_STABLE_FRAMES) {
+    const remaining = SIDE_STABLE_FRAMES - _sideCal.stableFrames;
+    return { ready: false, message: `Good — hold still sideways… (${remaining})` };
+  }
+
+  // Stable sideways confirmed — shoulder with lower z is closer to camera
+  coach.detectedSide = L[LM.L_SHOULDER].z <= L[LM.R_SHOULDER].z ? 'left' : 'right';
+  return { ready: true, message: null };
+}
+
+function runMidSideCalibration(landmarks) {
+  if (!landmarks) return { ready: false, message: 'No pose detected.' };
+  const core = [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_HIP, LM.R_HIP];
+  if (!core.every(i => landmarks[i] && landmarks[i].x != null))
+    return { ready: false, message: 'Core landmarks lost — reposition.' };
+  return { ready: true };
+}
+
+// Returns near-side landmark indices based on detectedSide
+function sideIdx() {
+  const left = coach.detectedSide !== 'right';
+  return {
+    shoulder: left ? LM.L_SHOULDER : LM.R_SHOULDER,
+    elbow:    left ? LM.L_ELBOW    : LM.R_ELBOW,
+    wrist:    left ? LM.L_WRIST    : LM.R_WRIST,
+    hip:      left ? LM.L_HIP      : LM.R_HIP,
+    knee:     left ? LM.L_KNEE     : LM.R_KNEE,
+    ankle:    left ? LM.L_ANKLE    : LM.R_ANKLE,
+  };
+}
+
+// ── PLANK POSITION GATE ───────────────────────────────────────
+// Checks person is actually horizontal on the ground with legs extended.
+// Catches: standing, kneeling, and half-plank positions.
+function checkPlankPosition(lm) {
+  const s = sideIdx();
+  if (!lm[s.shoulder] || !lm[s.hip] || !lm[s.ankle] || !lm[s.knee])
+    return 'Get into plank position on the ground.';
+
+  // ── Check 1: Body must be roughly horizontal ──
+  // vertSpread = how far ankle is below shoulder in frame
+  // Standing: ~0.55+  |  Kneeling: ~0.35–0.50  |  Full plank: < 0.30
+  const vertSpread = lm[s.ankle].y - lm[s.shoulder].y;
+  if (vertSpread > 0.42)
+    return 'Get down on the ground — place your hands/forearms on the floor.';
+
+  // ── Check 2: Knees must NOT be on the ground ──
+  // When kneeling, the knee drops LOWER (higher y) than the ankle.
+  // In a proper plank, knee y ≈ between hip y and ankle y (inline).
+  // Kneeling signal: knee.y > ankle.y + threshold (knee below ankle in frame).
+  const kneeDropBelowAnkle = lm[s.knee].y - lm[s.ankle].y;
+  if (kneeDropBelowAnkle > 0.06)
+    return 'Lift your knees off the ground — extend your legs fully into plank.';
+
+  // ── Check 3: Hips not still too high (half-plank / piking) ──
+  if (vertSpread > 0.30)
+    return 'Come lower — extend your legs out behind you into a full plank.';
+
+  return null; // position OK — full plank confirmed
+}
+
+// ── Side-view step check functions ────────────────────────────
+function checkShoulderStack(lm) {
+  const s = sideIdx();
+  if (!lm[s.shoulder] || !lm[s.wrist] || !lm[s.hip]) return { pass: false, score: 0 };
+  const torsoH = Math.abs(lm[s.shoulder].y - lm[s.hip].y) || 0.1;
+  const xOff   = Math.abs(lm[s.wrist].x - lm[s.shoulder].x) / torsoH;
+  const wristBelow = lm[s.wrist].y > lm[s.shoulder].y;
+  const pass = wristBelow && xOff < 0.35;
+  return { pass, score: Math.max(0, Math.round(100 - xOff * 200)) };
+}
+
+// For FOREARM PLANK — elbow (not wrist) should be below shoulder
+function checkElbowUnderShoulder(lm) {
+  const s = sideIdx();
+  if (!lm[s.shoulder] || !lm[s.elbow] || !lm[s.hip]) return { pass: false, score: 0 };
+  const torsoH     = Math.abs(lm[s.shoulder].y - lm[s.hip].y) || 0.1;
+  const xOff       = Math.abs(lm[s.elbow].x - lm[s.shoulder].x) / torsoH;
+  const elbowBelow = lm[s.elbow].y > lm[s.shoulder].y;
+  const pass       = elbowBelow && xOff < 0.45;
+  return { pass, score: Math.max(0, Math.round(100 - xOff * 180)) };
+}
+
+function checkArmsExtended(lm) {
+  const s = sideIdx();
+  if (!lm[s.shoulder] || !lm[s.elbow] || !lm[s.wrist]) return { pass: false, score: 0 };
+  const angle = calcAngle(lm[s.shoulder], lm[s.elbow], lm[s.wrist]);
+  return { pass: angle >= 155, score: scoreFromAngle(angle, 155, 185) };
+}
+
+function checkPlankAlignment(lm) {
+  const s = sideIdx();
+  if (!lm[s.shoulder] || !lm[s.hip] || !lm[s.ankle]) return { pass: false, score: 0 };
+  const angle = calcAngle(lm[s.shoulder], lm[s.hip], lm[s.ankle]);
+  return { pass: angle >= 160, score: scoreFromAngle(angle, 160, 185) };
+}
+
+function checkHipHeight(lm) {
+  const s = sideIdx();
+  if (!lm[s.hip] || !lm[s.ankle] || !lm[s.shoulder]) return { pass: false, score: 0 };
+  const drop    = lm[s.ankle].y - lm[s.hip].y;
+  const notSag  = drop >= 0.10;
+  const notPike = (lm[s.hip].y - lm[s.shoulder].y) < 0.12;
+  const pass  = notSag && notPike;
+  const score = notSag ? (notPike ? 100 : 60) : Math.max(0, Math.round(drop * 600));
+  return { pass, score };
+}
+
+function checkForearmDown(lm) {
+  const s = sideIdx();
+  if (!lm[s.elbow] || !lm[s.wrist]) return { pass: false, score: 0 };
+  const elbowLow = lm[s.elbow].y > 0.55;
+  const wristLow = lm[s.wrist].y > 0.55;
+  const yDiff    = Math.abs(lm[s.elbow].y - lm[s.wrist].y);
+  const flat     = yDiff < 0.14;
+  const pass  = elbowLow && wristLow && flat;
+  return { pass, score: pass ? 100 : Math.max(0, 100 - Math.round(yDiff * 500)) };
+}
+
 function runMidPoseCalibration(landmarks) {
   if (!landmarks?.length) return { ready: false, message: 'Please stay in frame.' };
   const CORE = [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_HIP, LM.R_HIP, LM.L_KNEE, LM.R_KNEE];
@@ -588,6 +779,11 @@ function runMidPoseCalibration(landmarks) {
 //  TTS
 // ═══════════════════════════════════════════════════════════════
 let _lastSpoken = '';
+
+// Chrome kills speechSynthesis after ~15s of silence — keepalive every 10s
+setInterval(() => {
+  if (window.speechSynthesis.paused) window.speechSynthesis.resume();
+}, 10000);
 
 function speak(text, force = false) {
   if (!text) return;
@@ -653,21 +849,30 @@ let coach = {
   stepIdx: 0, passCount: 0, stepResults: [],
   holdStart: 0, lastCalMsg: 0, lastInstrMsg: 0,
   advancing: false, legsOk: 0,
+  detectedSide: null,
 };
 
 function coachStart(poseDef) {
   _lastSpoken = '';
   resetCal();
-   renderPoseCard(poseDef);   // ⭐ ADD THIS LINE
+  resetSideCal();
+  renderPoseCard(poseDef);
   Object.assign(coach, {
     state: 'calibrating', pose: poseDef,
     stepIdx: 0, passCount: 0, stepResults: [],
     holdStart: 0, lastCalMsg: 0, lastInstrMsg: 0,
     advancing: false, legsOk: 0,
+    detectedSide: null,
   });
   setUI('calibrating');
-  setOverlay('Calibrating… step into frame so your full body is visible.', 'info');
-  speak('Please step into frame so your full body is visible.');
+  const isSide = !!poseDef.sideView;
+  const calMsg = isSide
+    ? 'Turn sideways to the camera — face the side so your full body is visible.'
+    : 'Calibrating… step into frame so your full body is visible.';
+  setOverlay(calMsg, 'info');
+  speak(isSide
+    ? 'Please turn sideways so the camera can see your full body from the side.'
+    : 'Please step into frame so your full body is visible.');
   renderPoseSteps();
   hideConfRing();
   hideHoldRing();
@@ -694,11 +899,11 @@ function coachUpdate(landmarks, calibResult) {
       coach.state = 'coaching';
       setUI('coaching');
       speakStep();
-    } else {
+    } else if (calibResult.message) {
+      setOverlay(calibResult.message, 'warning'); // always update — live countdown
       const now = Date.now();
-      if (now - coach.lastCalMsg >= CAL_COOLDOWN && calibResult.message) {
+      if (now - coach.lastCalMsg >= CAL_COOLDOWN) {
         coach.lastCalMsg = now;
-        setOverlay(calibResult.message, 'warning');
         speak(calibResult.message);
       }
     }
@@ -709,25 +914,40 @@ function coachUpdate(landmarks, calibResult) {
   if (s === 'coaching') {
     if (!landmarks || coach.advancing) return;
 
-    // Gate: feet must be real for REQUIRED_LEG_FRAMES consecutive frames
-    const lAnk = landmarks[LM.L_ANKLE], rAnk = landmarks[LM.R_ANKLE];
-    const leftOk  = vis(lAnk)  && isFootReal(landmarks[LM.L_HIP],  landmarks[LM.L_KNEE],  lAnk);
-    const rightOk = vis(rAnk) && isFootReal(landmarks[LM.R_HIP], landmarks[LM.R_KNEE], rAnk);
-    coach.legsOk = (leftOk && rightOk) ? coach.legsOk + 1 : 0;
-
-    if (coach.legsOk < REQUIRED_LEG_FRAMES) {
-      setOverlay('Step back — your full body needs to be visible.', 'warning');
-      const now = Date.now();
-      if (now - coach.lastInstrMsg >= INSTR_COOLDOWN) {
-        coach.lastInstrMsg = now;
-        speak("I can't see your feet. Step back until your whole body is in frame.");
+    // Gate: sideView poses use plank-position check; others use foot-real gate
+    if (coach.pose.sideView) {
+      const plankMsg = checkPlankPosition(landmarks);
+      if (plankMsg) {
+        setOverlay(plankMsg, 'warning');
+        const now = Date.now();
+        if (now - coach.lastInstrMsg >= INSTR_COOLDOWN) {
+          coach.lastInstrMsg = now;
+          speak(plankMsg);
+        }
+        coach.passCount = 0;
+        hideConfRing();
+        return;
       }
-      hideConfRing();
-      return;
+    } else {
+      const lAnk = landmarks[LM.L_ANKLE], rAnk = landmarks[LM.R_ANKLE];
+      const leftOk  = vis(lAnk)  && isFootReal(landmarks[LM.L_HIP],  landmarks[LM.L_KNEE],  lAnk);
+      const rightOk = vis(rAnk) && isFootReal(landmarks[LM.R_HIP], landmarks[LM.R_KNEE], rAnk);
+      coach.legsOk = (leftOk && rightOk) ? coach.legsOk + 1 : 0;
+
+      if (coach.legsOk < REQUIRED_LEG_FRAMES) {
+        setOverlay('Step back — your full body needs to be visible.', 'warning');
+        const now = Date.now();
+        if (now - coach.lastInstrMsg >= INSTR_COOLDOWN) {
+          coach.lastInstrMsg = now;
+          speak("I can't see your feet. Step back until your whole body is in frame.");
+        }
+        hideConfRing();
+        return;
+      }
     }
 
     // Mid-pose calibration (lightweight — skips distance/facing checks)
-    const midCal = runMidPoseCalibration(landmarks);
+    const midCal = coach.pose.sideView ? runMidSideCalibration(landmarks) : runMidPoseCalibration(landmarks);
     if (!midCal.ready) {
       coach.passCount = 0;
       const now = Date.now();
@@ -784,6 +1004,40 @@ function coachUpdate(landmarks, calibResult) {
 
   // ── Holding phase ──
   if (s === 'holding') {
+    // Every frame: re-verify the person is still holding the pose correctly
+    if (landmarks) {
+      // For plank poses: check they're still horizontal on the ground
+      if (coach.pose.sideView) {
+        const plankMsg = checkPlankPosition(landmarks);
+        if (plankMsg) {
+          coach.holdStart = Date.now(); // reset timer
+          setOverlay('Pose broken — get back into plank!', 'warning');
+          const now = Date.now();
+          if (now - coach.lastInstrMsg >= INSTR_COOLDOWN) {
+            coach.lastInstrMsg = now;
+            speak('Pose broken. Get back into plank position.');
+          }
+          updateHoldRing(0);
+          return;
+        }
+      }
+      // Check all steps still passing
+      const allPass = coach.pose.steps.every(step => {
+        try { return step.check(landmarks).pass; } catch(e) { return false; }
+      });
+      if (!allPass) {
+        coach.holdStart = Date.now(); // reset timer
+        setOverlay("Keep holding — don't relax!", 'warning');
+        const now = Date.now();
+        if (now - coach.lastInstrMsg >= INSTR_COOLDOWN) {
+          coach.lastInstrMsg = now;
+          speak('Keep holding the pose.');
+        }
+        updateHoldRing(0);
+        return;
+      }
+    }
+
     const elapsed   = Date.now() - coach.holdStart;
     const remaining = Math.max(0, Math.ceil((HOLD_MS - elapsed) / 1000));
     setOverlay(`Hold the pose… ${remaining}`, 'hold');
@@ -809,8 +1063,8 @@ function speakStep() {
   setOverlay(step.instruction, 'info');
   speak(step.instruction);
   DOM.stepProgress.textContent = `Step ${coach.stepIdx + 1} of ${coach.pose.steps.length} — ${step.label}`;
-  renderPoseCard(poseDef);
-renderPoseSteps();
+  renderPoseCard(coach.pose);
+  renderPoseSteps();
 }
 
 function enterHold() {
@@ -948,11 +1202,21 @@ function drawFrame(results) {
 }
 
 function onResults(results) {
-  drawFrame(results);
-  if (coach.state === 'idle') return;
-  const landmarks    = results.poseLandmarks || null;
-  const calibResult  = runCalibration(landmarks);
-  coachUpdate(landmarks, calibResult);
+  try {
+    drawFrame(results);
+    if (coach.state === 'idle') return;
+    const landmarks   = results.poseLandmarks || null;
+    const isSide      = !!(coach.pose && coach.pose.sideView);
+    const calibResult = (isSide && coach.state === 'calibrating')
+      ? runSideCalibration(landmarks)
+      : isSide
+        ? runMidSideCalibration(landmarks)
+        : runCalibration(landmarks);
+    coachUpdate(landmarks, calibResult);
+  } catch (err) {
+    console.warn('[onResults error]', err);
+    // Do NOT rethrow — letting it bubble kills the camera loop
+  }
 }
 
 
@@ -981,7 +1245,7 @@ window.addEventListener('DOMContentLoaded', () => {
     locateFile: file => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`,
   });
   poseMP.setOptions({
-    modelComplexity: 1,
+    modelComplexity: 0,
     smoothLandmarks: true,
     enableSegmentation: false,
     smoothSegmentation: false,
@@ -990,8 +1254,31 @@ window.addEventListener('DOMContentLoaded', () => {
   });
   poseMP.onResults(onResults);
 
+  let _lastFrameTime = Date.now();
+  let _frameWatchdog = null;
+
+  // Watchdog: if no frame processed for 4s, reload MediaPipe send loop
+  function startFrameWatchdog() {
+    clearInterval(_frameWatchdog);
+    _frameWatchdog = setInterval(() => {
+      if (Date.now() - _lastFrameTime > 4000) {
+        console.warn('[watchdog] Frame stall detected — restarting send loop');
+        _lastFrameTime = Date.now(); // prevent repeated triggers
+        try { poseMP.send({ image: DOM.video }).catch(() => {}); } catch(e) {}
+      }
+    }, 2000);
+  }
+
   const cam = new Camera(DOM.video, {
-    onFrame: async () => { await poseMP.send({ image: DOM.video }); },
+    onFrame: async () => {
+      try {
+        await poseMP.send({ image: DOM.video });
+        _lastFrameTime = Date.now();
+      } catch (err) {
+        console.warn('[onFrame error]', err);
+        // Swallow — camera loop must keep running
+      }
+    },
     width: 1280,
     height: 720,
   });
@@ -999,6 +1286,7 @@ window.addEventListener('DOMContentLoaded', () => {
   cam.start()
     .then(() => {
       DOM.noCameraMsg.style.display = 'none';
+      startFrameWatchdog();
       DOM.video.addEventListener('loadedmetadata', () => {
         DOM.canvas.width  = DOM.video.videoWidth  || 1280;
         DOM.canvas.height = DOM.video.videoHeight || 720;
