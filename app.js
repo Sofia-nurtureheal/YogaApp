@@ -197,6 +197,476 @@ function checkChestOpen(lm) {
   const tilt = vertAngle(mid(lm[LM.L_SHOULDER], lm[LM.R_SHOULDER]), mid(lm[LM.L_HIP], lm[LM.R_HIP]));
   return { pass: tilt <= 12, score: Math.max(0, Math.round(100 - tilt * 6)) };
 }
+function checkLeftKneeLift(lm){
+
+  if(!vis(lm[LM.L_KNEE]) || !vis(lm[LM.L_HIP]))
+    return {pass:false,score:0};
+
+  const pass = lm[LM.L_KNEE].y < lm[LM.L_HIP].y + 0.05;
+
+  return {pass,score:80};
+}
+
+function checkRightKneeLift(lm){
+
+  if(!vis(lm[LM.R_KNEE]) || !vis(lm[LM.R_HIP]))
+    return {pass:false,score:0};
+
+  const pass = lm[LM.R_KNEE].y < lm[LM.R_HIP].y + 0.05;
+
+  return {pass,score:80};
+}
+function checkArmsBalance(lm){
+
+  if(!vis(lm[LM.L_SHOULDER]) || !vis(lm[LM.L_ELBOW]) ||
+     !vis(lm[LM.R_SHOULDER]) || !vis(lm[LM.R_ELBOW]))
+    return {pass:false,score:0};
+
+  const pass =
+    Math.abs(lm[LM.L_SHOULDER].y-lm[LM.L_ELBOW].y) < 0.12 &&
+    Math.abs(lm[LM.R_SHOULDER].y-lm[LM.R_ELBOW].y) < 0.12;
+
+  return {
+    pass,
+    score: pass ? 100 : 40
+  };
+}
+function checkRightArmForward(lm){
+
+  if(!vis(lm[LM.R_WRIST]) || !vis(lm[LM.R_SHOULDER]))
+    return {pass:false,score:0};
+
+  const wrist = lm[LM.R_WRIST];
+  const shoulder = lm[LM.R_SHOULDER];
+
+  const armLevel = wrist.y < shoulder.y + 0.15;
+  const armExtend = Math.abs(wrist.x - shoulder.x) > 0.05;
+
+  const pass = armLevel && armExtend;
+
+  return {
+    pass,
+    score: pass ? 100 : 40
+  };
+}
+
+function checkLeftArmForward(lm){
+
+  if(!vis(lm[LM.L_WRIST]) || !vis(lm[LM.L_SHOULDER]))
+    return {pass:false,score:0};
+
+  const wrist = lm[LM.L_WRIST];
+  const shoulder = lm[LM.L_SHOULDER];
+
+  const armLevel = wrist.y < shoulder.y + 0.15;
+  const armExtend = Math.abs(wrist.x - shoulder.x) > 0.05;
+
+  const pass = armLevel && armExtend;
+
+  return {
+    pass,
+    score: pass ? 100 : 40
+  };
+}
+function checkRightLegStraight(lm){
+  if(!vis(lm[LM.R_HIP]) || !vis(lm[LM.R_KNEE]) || !vis(lm[LM.R_ANKLE]))
+    return {pass:false,score:0};
+
+  const angle = calcAngle(
+    lm[LM.R_HIP],
+    lm[LM.R_KNEE],
+    lm[LM.R_ANKLE]
+  );
+
+  const pass = angle > 155;
+
+  return {
+    pass,
+    score: scoreFromAngle(angle,165,180)
+  };
+}
+
+function checkLeftLegStraight(lm){
+  if(!vis(lm[LM.L_HIP]) || !vis(lm[LM.L_KNEE]) || !vis(lm[LM.L_ANKLE]))
+    return {pass:false,score:0};
+
+  const angle = calcAngle(
+    lm[LM.L_HIP],
+    lm[LM.L_KNEE],
+    lm[LM.L_ANKLE]
+  );
+
+  const pass = angle > 160;
+
+  return {
+    pass,
+    score: scoreFromAngle(angle,165,180)
+  };
+}
+// ───────── Pose 4: Single Foot Balance (Right) ─────────
+function checkSingleFootBalanceRight(lm){
+
+  if(!vis(lm[LM.R_HIP]) || !vis(lm[LM.R_KNEE]) || !vis(lm[LM.R_ANKLE]))
+    return {pass:false,score:0};
+
+  const standingLegAngle = calcAngle(
+    lm[LM.R_HIP],
+    lm[LM.R_KNEE],
+    lm[LM.R_ANKLE]
+  );
+
+  const kneeLift = lm[LM.L_KNEE].y < lm[LM.L_HIP].y;
+
+  const armsLevel =
+    Math.abs(lm[LM.L_SHOULDER].y - lm[LM.L_ELBOW].y) < 0.08 &&
+    Math.abs(lm[LM.R_SHOULDER].y - lm[LM.R_ELBOW].y) < 0.08;
+
+  const legStraight = standingLegAngle > 160;
+
+  const pass = kneeLift && armsLevel && legStraight;
+
+  let score = 0;
+  if(kneeLift) score += 35;
+  if(armsLevel) score += 30;
+  if(legStraight) score += 35;
+
+  return {pass,score};
+}
+
+
+// ───────── Pose 5: Single Foot Balance (Left) ─────────
+function checkSingleFootBalanceLeft(lm){
+
+  if(!vis(lm[LM.L_HIP]) || !vis(lm[LM.L_KNEE]) || !vis(lm[LM.L_ANKLE]))
+    return {pass:false,score:0};
+
+  const standingLegAngle = calcAngle(
+    lm[LM.L_HIP],
+    lm[LM.L_KNEE],
+    lm[LM.L_ANKLE]
+  );
+
+  const kneeLift = lm[LM.R_KNEE].y < lm[LM.R_HIP].y;
+
+  const armsLevel =
+    Math.abs(lm[LM.L_SHOULDER].y - lm[LM.L_ELBOW].y) < 0.08 &&
+    Math.abs(lm[LM.R_SHOULDER].y - lm[LM.R_ELBOW].y) < 0.08;
+
+  const legStraight = standingLegAngle > 160;
+
+  const pass = kneeLift && armsLevel && legStraight;
+
+  let score = 0;
+  if(kneeLift) score += 35;
+  if(armsLevel) score += 30;
+  if(legStraight) score += 35;
+
+  return {pass,score};
+}
+function checkFeetShoulderWidth(lm){
+
+  if(!vis(lm[LM.L_ANKLE]) || !vis(lm[LM.R_ANKLE]) ||
+     !vis(lm[LM.L_SHOULDER]) || !vis(lm[LM.R_SHOULDER]))
+    return {pass:false,score:0};
+
+  const footWidth = Math.abs(lm[LM.L_ANKLE].x - lm[LM.R_ANKLE].x);
+  const shoulderWidth = Math.abs(lm[LM.L_SHOULDER].x - lm[LM.R_SHOULDER].x);
+
+  const ratio = footWidth / shoulderWidth;
+
+  // relaxed condition for better detection
+  const pass = ratio > 0.6 && ratio < 1.8;
+
+  return {
+    pass,
+    score: pass ? 100 : 40
+  };
+}
+function checkStanding(lm){
+
+ if(!vis(lm[LM.L_HIP]) || !vis(lm[LM.L_KNEE]) || !vis(lm[LM.L_ANKLE]) ||
+    !vis(lm[LM.R_HIP]) || !vis(lm[LM.R_KNEE]) || !vis(lm[LM.R_ANKLE]))
+   return {pass:false,score:0};
+
+ const leftAngle = calcAngle(
+   lm[LM.L_HIP],
+   lm[LM.L_KNEE],
+   lm[LM.L_ANKLE]
+ );
+
+ const rightAngle = calcAngle(
+   lm[LM.R_HIP],
+   lm[LM.R_KNEE],
+   lm[LM.R_ANKLE]
+ );
+
+ const pass = leftAngle > 165 && rightAngle > 165;
+
+ return {
+   pass,
+   score: pass ? 100 : 40
+ };
+}
+function checkSideView(lm){
+
+  if(!vis(lm[LM.L_SHOULDER]) || !vis(lm[LM.R_SHOULDER]))
+    return {pass:false,score:0};
+
+  const depthDiff = Math.abs(
+    lm[LM.L_SHOULDER].z - lm[LM.R_SHOULDER].z
+  );
+
+  const pass = depthDiff > 0.08;
+
+  return {
+    pass,
+    score: pass ? 100 : 40
+  };
+}
+  // ---------- SQUAT HOLD ----------
+function checkSquatHold(lm){
+
+ if(!vis(lm[LM.L_HIP]) || !vis(lm[LM.L_KNEE]) || !vis(lm[LM.L_ANKLE]) ||
+    !vis(lm[LM.R_HIP]) || !vis(lm[LM.R_KNEE]) || !vis(lm[LM.R_ANKLE]))
+   return {pass:false,score:0};
+
+ const leftAngle = calcAngle(
+   lm[LM.L_HIP],
+   lm[LM.L_KNEE],
+   lm[LM.L_ANKLE]
+ );
+
+ const rightAngle = calcAngle(
+   lm[LM.R_HIP],
+   lm[LM.R_KNEE],
+   lm[LM.R_ANKLE]
+ );
+
+ // relaxed squat detection
+ const pass = leftAngle < 155 && rightAngle < 155;
+
+ return {
+   pass,
+   score: pass ? 100 : 40
+ };
+}
+function checkHipsBack(lm){
+
+  if(!vis(lm[LM.L_HIP]) || !vis(lm[LM.L_SHOULDER]))
+    return {pass:false,score:0};
+
+  const diff = lm[LM.L_SHOULDER].x - lm[LM.L_HIP].x;
+
+  const pass = diff > 0.03;
+
+  return {pass, score: pass ? 100 : 40};
+}
+
+function checkArmsForward(lm){
+
+  if(!vis(lm[LM.L_WRIST]) || !vis(lm[LM.R_WRIST]) ||
+     !vis(lm[LM.L_SHOULDER]) || !vis(lm[LM.R_SHOULDER]))
+    return {pass:false,score:0};
+
+  const leftForward = lm[LM.L_WRIST].z < lm[LM.L_SHOULDER].z;
+  const rightForward = lm[LM.R_WRIST].z < lm[LM.R_SHOULDER].z;
+
+  const pass = leftForward && rightForward;
+
+  return {
+    pass,
+    score: pass ? 100 : 40
+  };
+}
+function checkStandStraight(lm){
+
+ const leftAngle = calcAngle(
+   lm[LM.L_HIP],
+   lm[LM.L_KNEE],
+   lm[LM.L_ANKLE]
+ );
+
+ const rightAngle = calcAngle(
+   lm[LM.R_HIP],
+   lm[LM.R_KNEE],
+   lm[LM.R_ANKLE]
+ );
+
+
+ const pass = leftAngle > 165 && rightAngle > 165;
+
+ return {
+   pass,
+   score: pass ? 100 : 40
+ };
+
+}
+// ---------- LUNGE ----------
+function checkTorsoUpright(lm){
+
+ if(!vis(lm[LM.L_SHOULDER]) || !vis(lm[LM.R_SHOULDER]) ||
+    !vis(lm[LM.L_HIP]) || !vis(lm[LM.R_HIP]))
+   return {pass:false,score:0};
+
+ const shoulderMid = (lm[LM.L_SHOULDER].y + lm[LM.R_SHOULDER].y)/2;
+ const hipMid = (lm[LM.L_HIP].y + lm[LM.R_HIP].y)/2;
+
+ const pass = shoulderMid < hipMid;
+
+ return {
+   pass,
+   score: pass ? 100 : 40
+ };
+}
+function checkLungeRight(lm){
+
+ const rightAngle = calcAngle(
+   lm[LM.R_HIP],
+   lm[LM.R_KNEE],
+   lm[LM.R_ANKLE]
+ );
+
+ const leftAngle = calcAngle(
+   lm[LM.L_HIP],
+   lm[LM.L_KNEE],
+   lm[LM.L_ANKLE]
+ );
+
+ const pass = rightAngle < 110 && leftAngle > 150;
+
+ return {
+   pass,
+   score: pass ? 100 : 40
+ };
+}
+
+function checkLungeLeft(lm){
+
+ const leftAngle = calcAngle(
+   lm[LM.L_HIP],
+   lm[LM.L_KNEE],
+   lm[LM.L_ANKLE]
+ );
+
+ const rightAngle = calcAngle(
+   lm[LM.R_HIP],
+   lm[LM.R_KNEE],
+   lm[LM.R_ANKLE]
+ );
+
+ const pass = leftAngle < 110 && rightAngle > 150;
+
+ return {
+   pass,
+   score: pass ? 100 : 40
+ };
+}
+function checkFrontKneeBent(lm){
+
+ if(!vis(lm[LM.R_HIP]) || !vis(lm[LM.R_KNEE]) || !vis(lm[LM.R_ANKLE]))
+   return {pass:false,score:0};
+
+ const angle = calcAngle(
+   lm[LM.R_HIP],
+   lm[LM.R_KNEE],
+   lm[LM.R_ANKLE]
+ );
+
+ const pass = angle < 150;   // easier detection
+
+ return {
+   pass,
+   score: pass ? 100 : 40
+ };
+}
+function checkBackLegStraight(lm){
+
+ if(!vis(lm[LM.L_HIP]) || !vis(lm[LM.L_KNEE]) || !vis(lm[LM.L_ANKLE]))
+   return {pass:false,score:0};
+
+ const angle = calcAngle(
+   lm[LM.L_HIP],
+   lm[LM.L_KNEE],
+   lm[LM.L_ANKLE]
+ );
+
+ const pass = angle > 150;
+
+ return {
+   pass,
+   score: pass ? 100 : 40
+ };
+}
+function checkFrontKneeBentLeft(lm){
+
+ if(!vis(lm[LM.L_HIP]) || !vis(lm[LM.L_KNEE]) || !vis(lm[LM.L_ANKLE]))
+   return {pass:false,score:0};
+
+ const angle = calcAngle(
+   lm[LM.L_HIP],
+   lm[LM.L_KNEE],
+   lm[LM.L_ANKLE]
+ );
+
+ const pass = angle < 150;
+
+ return {
+   pass,
+   score: pass ? 100 : 40
+ };
+}
+ function checkBackLegStraightRight(lm){
+
+ if(!vis(lm[LM.R_HIP]) || !vis(lm[LM.R_KNEE]) || !vis(lm[LM.R_ANKLE]))
+   return {pass:false,score:0};
+
+ const angle = calcAngle(
+   lm[LM.R_HIP],
+   lm[LM.R_KNEE],
+   lm[LM.R_ANKLE]
+ );
+
+ const pass = angle > 150;
+
+ return {
+   pass,
+   score: pass ? 100 : 40
+ };
+}
+function checkRightLegForward(lm){
+
+ if(!vis(lm[LM.R_ANKLE]) || !vis(lm[LM.L_ANKLE]))
+   return {pass:false,score:0};
+
+ const dx = Math.abs(lm[LM.R_ANKLE].x - lm[LM.L_ANKLE].x);
+ const dy = Math.abs(lm[LM.R_ANKLE].y - lm[LM.L_ANKLE].y);
+
+ const distance = Math.sqrt(dx*dx + dy*dy);
+
+ const pass = distance > 0.20;   // feet separated
+
+ return {
+   pass,
+   score: pass ? 100 : 40
+ };
+}
+function checkLeftLegForward(lm){
+
+ if(!vis(lm[LM.R_ANKLE]) || !vis(lm[LM.L_ANKLE]))
+   return {pass:false,score:0};
+
+ const dx = Math.abs(lm[LM.R_ANKLE].x - lm[LM.L_ANKLE].x);
+ const dy = Math.abs(lm[LM.R_ANKLE].y - lm[LM.L_ANKLE].y);
+
+ const distance = Math.sqrt(dx*dx + dy*dy);
+
+ const pass = distance > 0.20;
+
+ return {
+   pass,
+   score: pass ? 100 : 40
+ };
+}
 
 // ═══════════════════════════════════════════════════════════════
 //  POSE DEFINITIONS
@@ -233,6 +703,292 @@ const POSES = {
       { label: 'Chest Openness', instruction: 'Open your chest and keep your torso tall.',        corrective: 'Open your chest and avoid rounding your upper back.', confirmText: 'Beautiful open chest.',   check: checkChestOpen     },
     ],
   },
+  single_foot_right:{
+  id:'single_foot_right',
+  name:'Single Foot Balance (Right)',
+  desc:'Balance on your right foot while lifting the left knee and extending arms for stability.',
+  steps:[
+    {
+      label:'Right Foot Grounded',
+      instruction:'Stand firmly on your right foot.',
+      corrective:'Keep your right foot stable on the ground.',
+      confirmText:'Good base!',
+      check:checkRightFootGrounded
+    },
+    {
+      label:'Left Knee Lift',
+      instruction:'Lift your left knee towards your chest.',
+      corrective:'Lift your knee higher.',
+      confirmText:'Nice knee lift!',
+      check:checkLeftKneeLift
+    },
+    {
+      label:'Arm Balance',
+      instruction:'Extend your arms out to the sides parallel to the floor.',
+      corrective:'Raise your arms sideways for balance.',
+      confirmText:'Great balance!',
+      check:checkArmsBalance
+    }
+  ]
+},
+
+single_foot_left:{
+  id:'single_foot_left',
+  name:'Single Foot Balance (Left)',
+  desc:'Balance on your left foot while lifting the right knee and extending arms for stability.',
+  steps:[
+    {
+      label:'Left Foot Grounded',
+      instruction:'Stand firmly on your left foot.',
+      corrective:'Keep your left foot stable.',
+      confirmText:'Good base!',
+      check:checkLeftFootGrounded
+    },
+    {
+      label:'Right Knee Lift',
+      instruction:'Lift your right knee towards your chest.',
+      corrective:'Lift your knee higher.',
+      confirmText:'Nice knee lift!',
+      check:checkRightKneeLift
+    },
+    {
+      label:'Arm Balance',
+      instruction:'Extend your arms out to the sides parallel to the floor.',
+      corrective:'Raise your arms sideways.',
+      confirmText:'Great balance!',
+      check:checkArmsBalance
+    }
+  ]
+},
+
+single_leg_arm_right: {
+  id:'single_leg_arm_right',
+  name:'Single-Leg Balance + Arm Reach (Right)',
+  desc:'Stand on right leg, lift left knee and extend right arm forward.',
+  steps:[
+    {
+      label:'Right Leg Balance',
+      instruction:'Stand on your right leg.',
+      corrective:'Keep your right leg straight.',
+      confirmText:'Right leg stable.',
+      check:checkRightLegStraight
+    },
+    {
+      label:'Left Knee Lift',
+      instruction:'Lift your left knee slightly.',
+      corrective:'Raise your left knee.',
+      confirmText:'Left knee lifted.',
+      check:checkLeftKneeLift
+    },
+    {
+      label:'Right Arm Reach',
+      instruction:'Extend your right arm forward.',
+      corrective:'Reach your right arm forward.',
+      confirmText:'Nice arm reach.',
+      check:checkRightArmForward
+    }
+  ]
+},
+
+single_leg_arm_left: {
+  id:'single_leg_arm_left',
+  name:'Single-Leg Balance + Arm Reach (Left)',
+  desc:'Stand on left leg, lift right knee and extend left arm forward.',
+  steps:[
+    {
+      label:'Left Leg Balance',
+      instruction:'Stand on your left leg.',
+      corrective:'Keep your left leg straight.',
+      confirmText:'Left leg stable.',
+      check:checkLeftLegStraight
+    },
+    {
+      label:'Right Knee Lift',
+      instruction:'Lift your right knee slightly.',
+      corrective:'Raise your right knee.',
+      confirmText:'Right knee lifted.',
+      check:checkRightKneeLift
+    },
+    {
+      label:'Left Arm Reach',
+      instruction:'Extend your left arm forward.',
+      corrective:'Reach your left arm forward.',
+      confirmText:'Nice arm reach.',
+      check:checkLeftArmForward
+    }
+  ]
+},
+squat_hold:{
+id:'squat_hold',
+name:'Squat Hold',
+desc:'Perform a controlled squat while facing sideways.',
+
+steps:[
+
+{
+label:'Turn Sideways',
+instruction:'Turn your body sideways to the camera.',
+corrective:'Rotate your body sideways.',
+confirmText:'Good side view.',
+check:checkSideView
+},
+
+{
+label:'Feet Shoulder Width',
+instruction:'Keep feet shoulder width apart.',
+corrective:'Adjust feet width.',
+confirmText:'Feet position correct.',
+check:checkFeetShoulderWidth
+},
+
+{
+label:'Squat Down',
+instruction:'Bend knees into a squat.',
+corrective:'Bend your knees more.',
+confirmText:'Nice squat depth.',
+check:checkSquatHold
+},
+
+{
+label:'Arms Forward',
+instruction:'Extend your arms forward.',
+corrective:'Reach your arms forward.',
+confirmText:'Great balance.',
+check:checkArmsForward
+}
+
+]
+},
+squat_transition:{
+id:'squat_transition',
+name:'Squat to Stand',
+desc:'Squat down then stand back up.',
+
+steps:[
+
+{
+label:'Side View',
+instruction:'Turn sideways to the camera.',
+corrective:'Rotate sideways.',
+confirmText:'Good side view.',
+check:checkSideView
+},
+
+{
+label:'Squat Down',
+instruction:'Lower into a squat.',
+corrective:'Bend your knees.',
+confirmText:'Nice squat.',
+check:checkSquatHold
+},
+
+{
+label:'Stand Up',
+instruction:'Stand back up fully.',
+corrective:'Straighten your legs.',
+confirmText:'Good stand.',
+check:checkStanding
+}
+
+]
+},
+lunge_right:{
+id:'lunge_right',
+name:'Lunge Hold Right',
+desc:'Step forward with right leg into a lunge.',
+steps:[
+
+{
+label:'Side View',
+instruction:'Turn sideways to camera.',
+corrective:'Rotate sideways.',
+confirmText:'Good view.',
+check:checkSideView
+},
+
+{
+label:'Right Leg Forward',
+instruction:'Step your right leg forward.',
+corrective:'Move right foot forward.',
+confirmText:'Nice step.',
+check:checkRightLegForward
+},
+
+{
+label:'Right Knee Bent',
+instruction:'Bend your right knee.',
+corrective:'Bend the front knee more.',
+confirmText:'Good knee bend.',
+check:checkFrontKneeBent
+},
+
+{
+label:'Back Leg Extended',
+instruction:'Keep back leg straight.',
+corrective:'Extend your back leg.',
+confirmText:'Great lunge.',
+check:checkBackLegStraight
+},
+
+{
+label:'Torso Upright',
+instruction:'Keep torso upright.',
+corrective:'Lift your chest.',
+confirmText:'Perfect posture.',
+check:checkTorsoUpright
+}
+
+]
+},
+
+lunge_left:{
+id:'lunge_left',
+name:'Lunge Hold Left',
+desc:'Step forward with left leg into a lunge.',
+steps:[
+
+{
+label:'Side View',
+instruction:'Turn sideways to camera.',
+corrective:'Rotate sideways.',
+confirmText:'Good view.',
+check:checkSideView
+},
+
+{
+label:'Left Leg Forward',
+instruction:'Step your left leg forward.',
+corrective:'Move left foot forward.',
+confirmText:'Nice step.',
+check:checkLeftLegForward
+},
+
+{
+label:'Left Knee Bent',
+instruction:'Bend your left knee.',
+corrective:'Bend the front knee more.',
+confirmText:'Good knee bend.',
+check:checkFrontKneeBentLeft
+},
+
+{
+label:'Back Leg Extended',
+instruction:'Keep back leg straight.',
+corrective:'Extend your back leg.',
+confirmText:'Great lunge.',
+check:checkBackLegStraightRight
+},
+
+{
+label:'Torso Upright',
+instruction:'Keep torso upright.',
+corrective:'Lift chest.',
+confirmText:'Perfect posture.',
+check:checkTorsoUpright
+},
+
+],
+},
   star_hold: {
     id: 'star_hold',
     name: 'Star Hold',
