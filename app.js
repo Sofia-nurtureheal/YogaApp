@@ -501,8 +501,8 @@ function checkStandStraight(lm){
  };
 
 }
-// ---------- LUNGE ----------
-function checkTorsoUpright(lm){
+// ---------- LUNGE ----------//
+function checkTorsoUprightLunge(lm){
 
  if(!vis(lm[LM.L_SHOULDER]) || !vis(lm[LM.R_SHOULDER]) ||
     !vis(lm[LM.L_HIP]) || !vis(lm[LM.R_HIP]))
@@ -666,6 +666,29 @@ function checkLeftLegForward(lm){
    pass,
    score: pass ? 100 : 40
  };
+}
+function checkRightFootGrounded(lm){
+  if(!vis(lm[LM.R_ANKLE]) || !vis(lm[LM.R_KNEE]))
+    return {pass:false,score:0};
+
+  const grounded = lm[LM.R_ANKLE].y > lm[LM.R_KNEE].y - 0.02;
+
+  return {
+    pass: grounded,
+    score: grounded ? 100 : 40
+  };
+}
+
+function checkLeftFootGrounded(lm){
+  if(!vis(lm[LM.L_ANKLE]) || !vis(lm[LM.L_KNEE]))
+    return {pass:false,score:0};
+
+  const grounded = lm[LM.L_ANKLE].y > lm[LM.L_KNEE].y - 0.02;
+
+  return {
+    pass: grounded,
+    score: grounded ? 100 : 40
+  };
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -935,7 +958,7 @@ label:'Torso Upright',
 instruction:'Keep torso upright.',
 corrective:'Lift your chest.',
 confirmText:'Perfect posture.',
-check:checkTorsoUpright
+check:checkTorsoUprightLunge
 }
 
 ]
@@ -984,7 +1007,7 @@ label:'Torso Upright',
 instruction:'Keep torso upright.',
 corrective:'Lift chest.',
 confirmText:'Perfect posture.',
-check:checkTorsoUpright
+check:checkTorsoUprightLunge
 },
 
 ],
