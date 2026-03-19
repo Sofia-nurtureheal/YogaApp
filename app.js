@@ -844,17 +844,9 @@ single_leg_arm_left: {
 squat_hold:{
 id:'squat_hold',
 name:'Squat Hold',
-desc:'Perform a controlled squat while facing sideways.',
+desc:'Perform a controlled squat facing the camera.',
 
 steps:[
-
-{
-label:'Turn Sideways',
-instruction:'Turn your body sideways to the camera.',
-corrective:'Rotate your body sideways.',
-confirmText:'Good side view.',
-check:checkSideView
-},
 
 {
 label:'Feet Shoulder Width',
@@ -885,17 +877,9 @@ check:checkArmsForward
 squat_transition:{
 id:'squat_transition',
 name:'Squat to Stand',
-desc:'Squat down then stand back up.',
+desc:'Squat down then stand back up, facing the camera.',
 
 steps:[
-
-{
-label:'Side View',
-instruction:'Turn sideways to the camera.',
-corrective:'Rotate sideways.',
-confirmText:'Good side view.',
-check:checkSideView
-},
 
 {
 label:'Squat Down',
